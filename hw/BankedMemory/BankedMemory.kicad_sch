@@ -28757,7 +28757,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "74HCT45"
+		(property "Value" "74HCT245"
 			(at 362.8233 130.81 0)
 			(show_name no)
 			(do_not_autoplace no)
