@@ -2,7 +2,8 @@
 
 This 8 KiB ROM at `$E000–$FFFF` prints `Starting OS...` after the power-on
 banner, with about two seconds across the three dots to press any key for the
-monitor. With no key, it cold boots FLEX from SRAM page zero. The selecting
+monitor. With no key, the BIOS probes for C68FS in SRAM and boots C68 DOS
+on a valid mount. Otherwise it boots FLEX from SRAM page zero. The selecting
 key is consumed. The key window remains open briefly after the third dot.
 Later RESET presses and FLEX's `MON` command enter the monitor directly. A
 four-byte signature at `$9B20–$9B23` distinguishes a warm reset while RAM is
@@ -18,7 +19,8 @@ Cold start and monitor entry select SRAM page zero in both `$C000–$CFFF`
 pages again, then copies the first 256-byte boot sector to `$0100` and jumps
 to it, using the same boot contract as MIKBUG2. The handoff is also available
 at `$FFC0`.
-The raw SRAM image must already contain a bootable FLEX disk.
+For the DOS boot path, shell, SWI dispatcher, and filesystem reader, see the
+[ROM walkthrough](ROM.md). For FLEX boot, SRAM must contain a bootable FLEX disk.
 
 From `src`, try it with:
 
@@ -43,7 +45,7 @@ FLEX. It prints `(Interrupt)` immediately before the first prompt. Enter `R`
 to return through the saved frame and continue the interrupted
 program. A second NMI while the monitor is open leaves that frame intact.
 Reset, FLEX's `MON` command, or `F` discards the saved frame. The monitor
-offers `H`/`?` for help, `F` to boot FLEX again, hexadecimal addresses to
+offers `H`/`?` for help, `C` to enter C68 DOS, `F` to boot FLEX again, and hexadecimal addresses to
 examine memory, `address: bytes` to write hex bytes, `: bytes` to continue at
 the next address, and `addressG` to run code. A program reached through `G`
 returns to the monitor with `RTS`; reset or NMI also enters the monitor.

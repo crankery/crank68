@@ -2,6 +2,10 @@
     .section ".bios","acr"
     .global dos_shell, dos_swi, dos_active
 
+; ROM entry from cold boot or monitor C after a successful C68FS mount.
+; This is a handoff, so start on the fixed shell stack at $BFFF. There
+; is one running application at a time. The shell itself uses the BIOS
+; console directly.
 dos_shell:
     lds #0xbfff
     clr dos_active
@@ -17,6 +21,9 @@ dos_shell_loop:
     beq dos_shell_loop
     stx d_command
     ; The command token ends at the first space. X then points to its tail.
+; The BIOS line buffer holds both the command and its argument tail.
+; Terminate the command in place and keep a pointer to the tail for X
+; at application entry. The raw line reader preserves pathname case.
 dos_shell_token:
     ldaa 0,x
     beq dos_shell_tail
@@ -53,6 +60,9 @@ dos_shell_path:
     beq dos_shell_lookup
     inx
     bra dos_shell_path
+; A command containing '/' goes to lookup as typed. For a bare name,
+; build /bin/<name> in fixed RAM. d_path is sized for the five-byte
+; prefix, one maximum-size component and its terminating zero.
 dos_shell_bare:
     ldx #d_path
     ldaa #'/'
@@ -92,6 +102,9 @@ dos_shell_prefixed:
     bra dos_shell_lookup_ready
 dos_shell_lookup:
     ldx d_command
+; The image must be a nonempty regular file and fit in $0300–$7FFF.
+; There is no executable header: byte zero is the entry instruction
+; and the loader requests exactly the inode's size.
 dos_shell_lookup_ready:
     jsr cfs_lookup
     bcs dos_shell_bad
@@ -113,6 +126,9 @@ dos_shell_lookup_ready:
     bhi dos_shell_bad
     tstb
     bne dos_shell_bad
+; Load through the same file reader used by SWI READ. A mapping error
+; can leave a partial copy in app RAM, but the shell only invokes a
+; program after a successful load.
 dos_shell_load:
     jsr cfs_clear_pos
     ldx #dos_app_base
@@ -120,6 +136,9 @@ dos_shell_load:
     jsr cfs_read_file
     bcs dos_shell_bad
     ldx #d_handles
+; Zero each descriptor's inode word before a new program starts.
+; An inode word of zero marks a free slot. Each OPEN supplies a fresh
+; position for the slot it takes.
 dos_shell_clear_handles:
     clr 0,x
     clr 1,x
@@ -137,6 +156,9 @@ dos_shell_clear_handles:
     ldx d_tail
     jsr dos_app_base
     clr d_status
+; RTS arrives here with status zero after an ordinary call. EXIT jumps
+; here with an explicit status and the shell stack already restored.
+; A nonzero status is printed in hex before the next prompt.
 dos_shell_app_done:
     clr dos_active
     tst d_status
@@ -154,12 +176,17 @@ dos_shell_bad:
     jsr puts
     jmp dos_shell_loop
 
+; EXIT discards the application's call stack and SWI frame by restoring
+; the SP saved before JSR $0300. It can exit from a nested app call.
 dos_app_exit:
     staa d_status
     lds d_shell_sp
     jmp dos_shell_app_done
 
 ; 6800 SWI frame at TSX: CC, B, A, X high/low, PC high/low.
+; Take the service number and request pointer from the saved registers.
+; The BIOS enters here only while dos_active is set. The shared
+; workspace assumes a single call in progress.
 dos_swi:
     tsx
     stx d_frame
@@ -204,6 +231,9 @@ dos_swi_close:
 dos_swi_bad:
     ldaa #1
     sec
+; Patch the saved A and B with the return value, then change only the
+; carry bit in the saved CC. The stacked X and PC stay intact. RTI
+; restores the edited frame and resumes after the caller's SWI.
 dos_swi_return:
     ldx d_frame
     staa 2,x
@@ -254,6 +284,9 @@ d_range_bad:
     sec
     rts
 
+; Validate the argument record first, then validate the pointed-to
+; string within application RAM. At most 255 path bytes may
+; precede the required NUL terminator.
 d_open:
     ldx d_request
     ldab #2
@@ -279,6 +312,9 @@ d_open_bad:
     sec
 d_open_return:
     rts
+; Resolve the path, require a regular file, and find a free slot.
+; The handle identifies the slot; the slot stores the inode number
+; and an independent 32-bit byte position.
 d_open_path_ready:
     ldx d_path_start
     jsr cfs_lookup
@@ -350,6 +386,8 @@ d_file_handle_bad:
     sec
     rts
 
+; Copy all four offset bytes into the descriptor. Seeking past EOF is
+; valid. READ compares against the inode length before mapping a block.
 d_seek:
     ldx d_request
     ldab #5
@@ -375,6 +413,8 @@ d_seek:
 d_seek_return:
     rts
 
+; Clear the inode word to release the slot. The old offset becomes
+; irrelevant and OPEN clears it when the slot is reused.
 d_close:
     ldx d_request
     ldab #1
@@ -390,6 +430,9 @@ d_close:
 d_close_return:
     rts
 
+; READ and WRITE share a five-byte record: handle, buffer address,
+; count. Validate the record and the entire buffer range before doing
+; any I/O. Return the descriptor byte in B.
 d_io_request:
     ldx d_request
     ldab #5
@@ -409,6 +452,10 @@ d_io_request:
 d_io_request_return:
     rts
 
+; Handle zero reads the console. Regular files reload their inode and
+; use one shared filesystem cursor, initialized from the descriptor.
+; Copy the cursor back after a successful read, including a short read
+; that delivered data before a mapping error.
 d_read:
     jsr d_io_request
     bcs d_read_return
@@ -451,6 +498,8 @@ d_read_advance:
 d_read_return:
     rts
 
+; A nonzero request waits for one raw console byte. The same BIOS input
+; routine serves the line editor, which adds echo and editing itself.
 d_console_read:
     ldaa fs_count
     oraa fs_count+1
@@ -467,6 +516,9 @@ d_console_read_empty:
     clrb
     rts
 
+; Handles one and two write bytes to the BIOS console. A live regular
+; file descriptor returns error 7 for a write; invalid descriptors
+; fail their normal handle check.
 d_write:
     jsr d_io_request
     bcs d_write_return
@@ -507,6 +559,9 @@ d_launch_error: .string "Cannot load program\r\n"
 d_exit_message: .string "Exit $"
 
     .section ".c68dos","aw",@nobits
+; Shell inputs and SWI scratch live in .c68dos, which the linker places
+; in fixed RAM at $9D00. d_frame points to the caller's stacked registers.
+; d_handles contains four six-byte entries: inode word and file offset.
 dos_active:   .space 1
 d_command:    .space 2
 d_tail:       .space 2

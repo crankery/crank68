@@ -30,6 +30,8 @@ rst_handler:
     cmpa #'!'
     bne cold_start
     jmp monitor_start
+; A cold start establishes the UART and known SRAM bank selection
+; before giving the operator a window to interrupt automatic boot.
 cold_start:
     ; Give the operator about two seconds at 1 MHz to choose the monitor.
     clr nmi_valid
@@ -72,6 +74,8 @@ startup_key_window:
     jsr cfs_mount
     bcs startup_flex
     jmp dos_shell
+; An unrecognized or invalid C68FS superblock leaves boot selection on
+; the established FLEX path. Explicit monitor F also jumps there.
 startup_flex:
     jmp flexboot
 startup_monitor:
@@ -764,6 +768,9 @@ getc:
 gets:
     clr gets_preserve_case
     bra gets_start
+; Share the monitor's line buffer, echo and editing. Preserve typed case
+; for C68 DOS pathnames. The monitor's gets entry folds lowercase to
+; uppercase for hex input and commands.
 gets_raw:
     ldaa #1
     staa gets_preserve_case
@@ -861,6 +868,9 @@ gets_start:
 irq_handler:
     rti
 
+; The ROM owns the SWI vector in both boot modes. Only an application
+; launched by C68 DOS enables service dispatch. Monitor and FLEX use
+; the immediate RTI path while DOS is inactive.
 swi_handler:
     tst dos_active
     beq .inactive
@@ -868,6 +878,8 @@ swi_handler:
 .inactive:
     rti
 
+; The monitor uses its own stack while preserving the application
+; frame for R. Entering NMI does not switch either SRAM bank latch.
 nmi_handler:
     ; An NMI inside the monitor must not replace the first saved frame.
     tst nmi_valid

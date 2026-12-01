@@ -6,6 +6,10 @@
     .global fs_type, fs_size, fs_pos, fs_buffer, fs_count, fs_done
 
 ; Map raw logical sector A:B (0..4095), return its first byte in X.
+; One 4 KiB SRAM bank holds sixteen 256-byte logical sectors. Divide
+; the sector number by sixteen with four shifts to get the latch value.
+; The original low nibble selects $C000, $C100, ... $CF00. X points into
+; that live bank, so the next latch write can change what X points at.
 cfs_raw:
     staa fs_word
     tba
@@ -27,6 +31,11 @@ cfs_raw:
     rts
 
 ; A:B = a file/index sector. Validate it belongs to the data area.
+; Raw mapping serves metadata too. This stricter entry is for a pointer
+; taken from an inode or index sector. The first-data bound also rejects
+; zero pointers. The upper bound keeps bad metadata from wrapping the
+; 8-bit bank latch. This checks bounds, while the host checker checks
+; bitmap ownership and consistency across the whole volume.
 cfs_data:
     cmpa fs_first
     blo cfs_bad
@@ -48,6 +57,10 @@ cfs_bad:
     sec
     rts
 
+; Probe sector 1 before looking at any executable. Accept C68F version 1
+; and geometry that fits the 4096-sector board. The superblock stores the
+; table and data offsets, but recompute both from the counts before using
+; them. The caller chooses the boot fallback if carry is set.
 cfs_mount:
     clra
     ldab #1
@@ -138,6 +151,10 @@ cfs_mount_bad:
     jmp cfs_bad
 
 ; Load an inode's type, length and six block pointers from number A:B.
+; Inodes are numbered starting at one. Eight 32-byte records fit in a
+; sector, so split (inode - 1) into a sector offset and a slot. Copy the
+; type, length and pointers into fixed RAM before another sector is
+; mapped. The cached inode belongs to the current operation.
 cfs_inode:
     staa fs_word
     stab fs_word+1
@@ -225,6 +242,8 @@ cfs_inode_bad:
     jmp cfs_bad
 
 ; Read a word from slot B in index sector X. A:B is the resulting pointer.
+; Each index sector contains 128 big-endian words. Double the slot
+; number to get the byte offset. Fetch the word before switching banks.
 cfs_index:
     aslb
     stab fs_window+1
@@ -234,6 +253,9 @@ cfs_index:
     rts
 
 ; Map file position fs_pos, which the caller has already checked against EOF.
+; For a position proven below EOF, the middle two bytes of the 32-bit
+; position are the block number and the last byte is the in-block
+; offset. There is no division by a payload length and no chain to walk.
 cfs_map:
     ldaa fs_pos+1
     ldab fs_pos+2
@@ -250,6 +272,8 @@ cfs_map:
     ldaa 0,x
     ldab 1,x
     bra cfs_map_data
+; Blocks 0 through 3 use the four inode pointers. After subtracting
+; four, indexes 0 through 127 select a word in the single-indirect sector.
 cfs_map_indirect:
     subb #4
     sbca #0
@@ -265,6 +289,10 @@ cfs_map_indirect:
     ldab fs_slot
     bsr cfs_index
     bra cfs_map_data
+; After subtracting the single-indirect span, use block >> 7 for the
+; root slot and block & 127 for the leaf slot. Save the low byte across
+; the bank switches. A failure before PULB must unwind that saved byte
+; and preserve the error return.
 cfs_map_double:
     subb #128
     sbca #0
@@ -283,6 +311,9 @@ cfs_map_double:
     pulb
     andb #127
     bsr cfs_index
+; All three paths converge with the absolute data-sector number in A:B.
+; Map it and put the original file offset's low byte into the window
+; pointer. The block number and physical sector number are separate.
 cfs_map_data:
     jsr cfs_data
     bcs cfs_map_done
@@ -321,6 +352,11 @@ cfs_before_eof_done:
     rts
 
 ; X = NUL-terminated path, rooted at inode 1. Return inode in A:B and load it.
+; All paths start at inode 1. For each component, require a directory,
+; scan its records for an exact match, then load the child inode. Dot
+; entries are ordinary on-disk records, so traversal needs no parent
+; stack. Repeated slashes are skipped and a trailing slash requires a
+; directory.
 cfs_lookup:
     stx fs_path
     clra
@@ -378,6 +414,9 @@ cfs_lookup_missing:
     sec
     rts
 
+; Directory entries are 32 bytes: an inode word and a 30-byte name.
+; Skip unused entries with inode zero. Compare the name case-sensitively;
+; a short component must also match the name's terminating zero.
 cfs_find:
     ldaa fs_size+3
     bita #31
@@ -440,6 +479,10 @@ cfs_find_bad:
 
 ; Read up to fs_count bytes at fs_pos into fs_buffer, advance both pointers,
 ; and return transferred bytes in A:B. A read past EOF succeeds with zero.
+; This primitive also loads executables for the shell. It consumes
+; fs_count, advances fs_pos and fs_buffer, and leaves the transferred
+; count in fs_done even on a mapping error. The DOS wrapper decides
+; whether to report that error or return an already-copied prefix.
 cfs_read_file:
     clr fs_done
     clr fs_done+1
@@ -474,6 +517,10 @@ cfs_read_file_advance:
     bne cfs_read_file_chunk
     inc fs_pos+1
     bra cfs_read_file_chunk
+; The SRAM pointer remains usable until the low position byte wraps.
+; Check the request length and EOF before copying the next byte. On a
+; wrap, map the next logical file block instead of following the
+; previous physical sector.
 cfs_read_file_same_sector:
     ldaa fs_count
     oraa fs_count+1
@@ -490,6 +537,11 @@ cfs_read_file_error:
     rts
 
     .section ".c68dos","aw",@nobits
+; Fixed-RAM workspace shared by the mount, pathname and read routines.
+; fs_total through fs_first are geometry. fs_type through fs_double
+; cache one inode. fs_pos is a four-byte offset; fs_buffer, fs_count,
+; and fs_done describe a transfer. The rest is scratch and temporary
+; pointers. An SRAM-window pointer is only live for its current bank.
 fs_word:       .space 2
 fs_window:     .space 2
 fs_slot:       .space 1

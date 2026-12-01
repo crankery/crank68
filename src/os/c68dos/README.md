@@ -77,3 +77,5 @@ returns an error. `SEEK` can set a position past EOF. Error codes are
 5 no free descriptor, 6 invalid filesystem metadata, and 7 read-only file.
 
 See [FORMAT.md](FORMAT.md) for the on-disk byte layout and host tool commands.
+The [ROM walkthrough](../../hw/roms/c68bios/ROM.md) follows the boot path,
+SWI stack frame and filesystem reads through the assembly.
