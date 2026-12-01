@@ -1,14 +1,19 @@
-; Z68 -- V3 story interpreter, loaded as a FLEX command.
-; Everything owned by this command is below min(FLEX MEMEND, $7FFF).
+; Z68 -- V3 story interpreter for FLEX or C68 DOS.
+; Application memory ends at $7FFF or a lower ceiling reported by FLEX.
 ; The 512-byte hardware stack is reserved at the top of that range.
 ; No bank latch or direct hardware access is used.
         .equ app_base, 0x0300
         .equ flex_ceiling, 0x7fff
         .equ stack_bytes, 512
         .equ vm_stack_bytes, 2048
+        .ifdef C68DOS
+        .include "abi.inc"
+        .equ cache_bytes, 512
+        .equ index_bytes, 0
+        .equ line_end_char, dos_line_end
+        .else
         .equ cache_bytes, 504       ; two FLEX payload sectors, managed as an LRU cache
         .equ index_bytes, 1042      ; ceil(128 KiB / 252) track/sector pairs
-        .equ workspace_bytes, vm_stack_bytes+cache_bytes+index_bytes
         .equ fms, 0xb406
         .equ warms, 0xad03
         .equ getfil, 0xad2d
@@ -18,9 +23,15 @@
         .equ outch, 0xad0f
         .equ temp1, 0xac0d
         .equ memend, 0xac2b
+        .equ line_end_char, 0xac02
+        .endif
+        .equ workspace_bytes, vm_stack_bytes+cache_bytes+index_bytes
 
         .org app_base
 start:
+        .ifdef C68DOS
+        stx dos_tail
+        .endif
         sts flex_sp
         jmp init
 no_memory:
@@ -56,7 +67,11 @@ finish:
 
         .include "hw_io.s"
         .include "init.s"
+        .ifdef C68DOS
+        .include "dos_zio.s"
+        .else
         .include "zio.s"
+        .endif
         .include "header.s"
         .include "memory.s"
         .include "text.s"
@@ -90,5 +105,7 @@ serial_count:   .byte 0
 serial_pointer: .word 0
 story_opened:   .byte 0
 story_header:   .space 64,0
+        .ifndef C68DOS
 story_fcb:      .space 320,0
+        .endif
 app_end:

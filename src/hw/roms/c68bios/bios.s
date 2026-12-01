@@ -7,6 +7,7 @@
     .global nmi_handler
     .global rst_handler
     .global flexboot
+    .global monitor, gets_raw, skip_spaces, putc, puts, getc, put_hex_byte
 
     .section ".bios","acr"
 
@@ -32,6 +33,7 @@ rst_handler:
 cold_start:
     ; Give the operator about two seconds at 1 MHz to choose the monitor.
     clr nmi_valid
+    clr dos_active
     clra
     staa sram_page_low
     staa sram_page_high
@@ -67,6 +69,10 @@ startup_key_window:
     bne startup_dot
     ldx #s_crlf
     jsr puts
+    jsr cfs_mount
+    bcs startup_flex
+    jmp dos_shell
+startup_flex:
     jmp flexboot
 startup_monitor:
     ldaa acia0_data         ; consume the key that selected the monitor
@@ -77,6 +83,7 @@ startup_monitor:
 monitor_start:
     sei
     clr nmi_valid
+    clr dos_active
     ; stack goes at the end of ram
     lds #ram_end     
 
@@ -164,6 +171,17 @@ parse_command:
         jmp     .cmd_resume
 
 .check_boot:
+        cmpa #'C'
+        bne .check_flex
+        ldab 1,x
+        bne .address
+        jsr cfs_mount
+        bcs .no_cfs
+        jmp dos_shell
+.no_cfs:
+        ldx #s_no_cfs
+        jmp puts
+.check_flex:
         ; F alone boots FLEX; F800 is a hex address to examine.
         cmpa    #'F'
         bne     .address
@@ -741,8 +759,15 @@ getc:
 ; string returned at bios_tmp
 
     .equ gets_count, bios_tmp + 0xff;
+    .equ gets_preserve_case, 0x9b27
 
 gets:
+    clr gets_preserve_case
+    bra gets_start
+gets_raw:
+    ldaa #1
+    staa gets_preserve_case
+gets_start:
     ldx #bios_tmp
 
     ; 255 characters left
@@ -774,6 +799,8 @@ gets:
 
     ; add character to buffer
     ; if 'a' <= A <= 'z', convert to uppercase
+    tst gets_preserve_case
+    bne .1
     cmpa #'a'
     bcs .1
     cmpa #'z'
@@ -835,6 +862,10 @@ irq_handler:
     rti
 
 swi_handler:
+    tst dos_active
+    beq .inactive
+    jmp dos_swi
+.inactive:
     rti
 
 nmi_handler:
@@ -850,12 +881,16 @@ nmi_handler:
 .nmi_nested:
     rti
 
-; Keep this entry at the former MIKBUG $FFC0 address. No monitor RAM or
-; stack is needed: the boot sector takes ownership after the jump to $0100.
+s_no_cfs:
+    .string "No C68FS volume\r\n"
+
+; Keep this entry at the former MIKBUG $FFC0 address. The boot sector
+; takes ownership after the jump to $0100.
     .section ".boot","acr"
 flexboot:
     sei
     clr nmi_valid
+    clr dos_active
     ldaa #3
     staa acia0_reg
     ldaa #0x11

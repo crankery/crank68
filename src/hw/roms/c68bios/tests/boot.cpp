@@ -279,6 +279,7 @@ int main(int argc, char **argv) {
               "help header, build tag, or blank line is wrong");
         check(bus.output.find(
                   "H (?)               - Display help\r\n"
+                  "C                   - Boot C68 DOS from SRAM\r\n"
                   "F                   - Boot FLEX from SRAM\r\n"
                   "R                   - Resume after NMI\r\n"
                   "address             - Examine one byte\r\n"

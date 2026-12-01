@@ -17,6 +17,11 @@ SECTIONS
         *(.bios_tmp)
     } > RAM
 
+    .c68dos 0x9D00 (NOLOAD) :
+    {
+        *(.c68dos)
+    } > RAM
+
     .io 0xE000 :
     {
         *(.io)

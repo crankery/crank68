@@ -74,3 +74,13 @@ program-avr: system
 
 program-avr-dry-run: system
 	$(PYTHON) hw/sd/tools/program_avr.py --dry-run --fuses build/system/avr-fuses.conf build/system/instore_sd.hex
+
+.PHONY: c68dos run-c68dos test-c68dos
+c68dos:
+	$(MAKE) -C os/c68dos all
+
+run-c68dos:
+	$(MAKE) -C os/c68dos run $(if $(TCP_PORT),TCP_PORT=$(TCP_PORT))
+
+test-c68dos:
+	$(MAKE) -C os/c68dos test

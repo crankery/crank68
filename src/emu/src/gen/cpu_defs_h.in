@@ -19,7 +19,7 @@ struct OpInfo
 {
     const char *op_name_s;
     op_names op_name;
-    addr_mode addr_mode;
+    ::addr_mode addr_mode;
     uint8_t cycles;
     bool valid;
 };

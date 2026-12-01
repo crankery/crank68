@@ -39,10 +39,13 @@ s_build_tag:
     .include "build_tag.inc"
 
 st_monitor_help:
-    .byte   0x09
+    .byte   0x0a
     .string "H (?)"
     .byte 15
     .string "- Display help"
+    .string "C"
+    .byte 19
+    .string "- Boot C68 DOS from SRAM"
     .string "F"
     .byte 19
     .string "- Boot FLEX from SRAM"
