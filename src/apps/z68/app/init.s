@@ -1,12 +1,16 @@
 ; Budget code/data, interpreter reservations and CPU stack under FLEX MEMEND.
 ; Entered by JMP; choose have_memory or no_memory without using a private stack.
 init:
+        .ifdef C68DOS
+        ldx #dos_app_limit-1
+        .else
         ldx memend
         ldaa memend
         cmpa #0x80
         bcs init_limit
         ldx #flex_ceiling
 init_limit:
+        .endif
         stx ram_top
         ; MC6800 CPX leaves carry unchanged; compare unsigned words by bytes.
         ldaa ram_top
@@ -55,5 +59,9 @@ init_fit:
 init_bad:
         jmp no_memory
 memory_error:
+        .ifdef C68DOS
+        .ascii "Z68: insufficient DOS application RAM."
+        .else
         .ascii "Z68: insufficient FLEX application RAM."
+        .endif
         .byte 4

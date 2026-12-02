@@ -399,7 +399,11 @@ text_parse:
         clr text_request
         clr text_request+1
         clr text_request+2
+        .ifdef C68DOS
+        ldx dos_tail
+        .else
         ldx 0xac14
+        .endif
 text_parse_spaces:
         ldaa 0,x
         cmpa #32
@@ -409,6 +413,9 @@ text_parse_spaces:
 text_parse_run_near:
         jmp text_parse_run
 text_parse_none:
+        .ifdef C68DOS
+        inc vm_requested
+        .endif
         clc
         rts
 text_parse_first:
@@ -418,7 +425,7 @@ text_parse_first:
         beq text_parse_run_near
         cmpa #13
         beq text_parse_none
-        cmpa 0xac02
+        cmpa line_end_char
         beq text_parse_none
         anda #0xdf
         cmpa #'P'
@@ -435,7 +442,7 @@ text_parse_digit:
         ldaa 0,x
         cmpa #13
         beq text_parse_end
-        cmpa 0xac02
+        cmpa line_end_char
         beq text_parse_end
         cmpa #32
         beq text_parse_trailing
@@ -477,7 +484,7 @@ text_parse_trailing:
         beq text_parse_trailing
         cmpa #13
         beq text_parse_end
-        cmpa 0xac02
+        cmpa line_end_char
         bne text_parse_bad
 text_parse_end:
         tst text_digits
@@ -550,7 +557,7 @@ text_parse_run:
         beq text_parse_run_end
         cmpa #13
         beq text_parse_run_ok
-        cmpa 0xac02
+        cmpa line_end_char
         beq text_parse_run_ok
         jmp text_parse_bad
 text_parse_run_end:
@@ -566,7 +573,7 @@ text_parse_run_terminator:
         ldaa 0,x
         cmpa #13
         beq text_parse_run_ok
-        cmpa 0xac02
+        cmpa line_end_char
         bne text_parse_run_bad
 text_parse_run_ok:
         inc vm_requested
@@ -604,7 +611,7 @@ text_parse_vt100_end:
 text_parse_vt100_term:
         cmpa #13
         beq text_parse_vt100_ok
-        cmpa 0xac02
+        cmpa line_end_char
         bne text_parse_run_bad
 text_parse_vt100_ok:
         inc terminal_enabled

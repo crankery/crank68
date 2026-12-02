@@ -1,6 +1,14 @@
 ; Z-machine Standard 1.1 section 11: read the 64-byte header, big-endian words.
 ; Version 3 header validation and metadata reporting; loading is in memory.s.
 header_read:
+        .ifdef C68DOS
+        ldx #story_header
+        stx story_io_buffer
+        ldx #64
+        stx story_io_count
+        jsr story_read_into
+        bcs header_io_failed
+        .else
         ldx #story_header
         stx header_pointer
         ldaa #64
@@ -14,6 +22,7 @@ header_read_loop:
         stx header_pointer
         dec header_count
         bne header_read_loop
+        .endif
         ldaa story_header
         cmpa #3
         bne header_unsupported
@@ -126,7 +135,11 @@ serial_out:
 length_high: .byte 0
 length_word: .word 0
 read_message:
+        .ifdef C68DOS
+        .ascii "Z68: cannot read header; DOS error $"
+        .else
         .ascii "Z68: cannot read header; FLEX error $"
+        .endif
         .byte 4
 version_message:
         .ascii "Z68: only V3 is supported; header version $"

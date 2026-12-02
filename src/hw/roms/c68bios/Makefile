@@ -11,6 +11,7 @@ VASM := vasm6800_std
 VASM_BIN := $(TOOLS_BIN_DIR)/$(VASM)
 
 VLINK := vlink
+VLINK_FORMAT ?= rawbin1
 VLINK_BIN := $(TOOLS_BIN_DIR)/$(VLINK)
 
 SRCS := $(filter-out defs.s, $(wildcard *.s))
@@ -19,7 +20,8 @@ LSTS := $(SRCS:%.s=%.lst)
 
 TARGET := $(NAME).rom
 LINKER_SCRIPT = ${NAME}.ln
-BUILD_SOURCES := $(wildcard *.s) $(LINKER_SCRIPT)
+DOS_ABI := ../../../os/c68dos/abi.inc
+BUILD_SOURCES := $(wildcard *.s) $(LINKER_SCRIPT) $(DOS_ABI)
 
 .PHONY: all clean test
 
@@ -36,15 +38,16 @@ test: $(TARGET) tests/boot
 	./tests/boot
 	$(PYTHON) -m unittest discover -s tests -p 'test_upload.py'
 
-$(TARGET): $(OUTS) $(LINKER_SCRIPT)
-	$(VLINK_BIN) -b rawbin -T $(LINKER_SCRIPT) -M$(NAME).map -o $(TARGET) $(OUTS)
+$(TARGET): $(OUTS) $(LINKER_SCRIPT) | $(VLINK_BIN)
+	$(VLINK_BIN) -b $(VLINK_FORMAT) -T $(LINKER_SCRIPT) -M$(NAME).map -o $(TARGET) $(OUTS)
 
 build_tag.inc: $(BUILD_SOURCES) tools/build_tag.py
 	$(PYTHON) tools/build_tag.py $@ $(BUILD_SOURCES)
 
 data.o: build_tag.inc
+c68fs.o dos.o: $(DOS_ABI)
 
-%.o: %.s | 
+%.o: %.s | $(VASM_BIN)
 	$(VASM_BIN) -Fvobj -L $(@:.o=.lst) -o $@ $<
 	cat $(@:.o=.lst)
 

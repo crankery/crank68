@@ -3,12 +3,12 @@
 ; app_base -> app_end:       code, fixed data, FCB and header
 ; app_end -> dynamic_end:    writable story [0, static-memory-base)
 ; dynamic_end -> index_base: unallocated growth space
-; index_base -> cache_base:  1042 bytes for the file-sector index
-; cache_base -> vm_stack_base: 504 bytes for a two-slot read-only cache
+; index_base -> cache_base:  FLEX sector index (zero bytes on C68 DOS)
+; cache_base -> vm_stack_base: two read-only cache slots
 ; vm_stack_base -> cpu_stack_base: 2048 bytes for Z-stack/call frames
 ; cpu_stack_base -> ram_top+1: 512-byte 6800 stack (already active)
 ;
-; Dynamic memory is resident; static reads use a lazy sector index and cache.
+; Dynamic memory is resident; static reads use a two-slot file cache.
 ; Story addresses are not host pointers.
 memory_load:
         clr dynamic_loaded
@@ -62,6 +62,14 @@ memory_copy_header:
         ldab dynamic_size+1
         subb #64
         sbca #0
+        .ifdef C68DOS
+        staa story_io_count
+        stab story_io_count+1
+        ldx load_pointer
+        stx story_io_buffer
+        jsr story_read_into
+        bcs memory_read_failed
+        .else
         staa load_remaining
         stab load_remaining+1
 memory_read_loop:
@@ -82,6 +90,7 @@ memory_read_loop:
         staa load_remaining
         stab load_remaining+1
         bra memory_read_loop
+        .endif
 memory_loaded:
         inc dynamic_loaded
         clc
@@ -105,10 +114,12 @@ memory_report:
         jsr putc
         ldx #dynamic_end
         jsr print_hex_word
+        .ifndef C68DOS
         ldx #index_message
         jsr pstrng
         ldx #index_base
         jsr print_hex_word
+        .endif
         ldx #cache_message
         jsr pstrng
         ldx #cache_base
@@ -125,8 +136,10 @@ memory_report:
         jsr pstrng
         ldx #growth_bytes
         jsr print_hex_word
+        .ifndef C68DOS
         ldx #milestone_message
         jsr pstrng
+        .endif
         jmp pcrlf
 
 dynamic_start:   .word app_end
@@ -149,7 +162,11 @@ layout_error:
         .ascii "Z68: dynamic memory exceeds the RAM layout capacity."
         .byte 4
 load_error:
+        .ifdef C68DOS
+        .ascii "Z68: cannot load dynamic memory; DOS error $"
+        .else
         .ascii "Z68: cannot load dynamic memory; FLEX error $"
+        .endif
         .byte 4
 loaded_message:
         .ascii "Loaded writable story bytes: $"
@@ -161,7 +178,11 @@ index_message:
         .ascii "Sector index reservation (1042 bytes) at $"
         .byte 4
 cache_message:
+        .ifdef C68DOS
+        .ascii "Story cache reservation (512 bytes) at $"
+        .else
         .ascii "Story cache reservation (504 bytes) at $"
+        .endif
         .byte 4
 vm_stack_message:
         .ascii "Z-stack/frame reservation (2048 bytes) at $"
@@ -179,7 +200,7 @@ milestone_message:
 ; Story byte reader. mem_address is an unsigned 17-bit story byte address.
 ; Return A, carry clear; carry set on bounds/disk errors. X/B are clobbered.
 ; Reads of writable story bytes always use their RAM copy. Other reads use
-; one 252-byte cache slot, filled through FLEX and a lazily built file index.
+; a cache slot filled through the platform file backend.
 memory_read_byte:
         ldaa mem_address
         cmpa #1
@@ -232,12 +253,14 @@ memory_dynamic:
         clc
         rts
 memory_static:
+        .ifndef C68DOS
         tst file_index_valid
         bne memory_have_index
         jsr story_build_index
         bcc memory_have_index
         rts
 memory_have_index:
+        .endif
         tst cache_valid
         beq memory_probe_second
         ldx #cache_start
@@ -258,6 +281,39 @@ memory_probe_second:
         jsr memory_second_pointer
         jmp memory_cache_hit
 memory_cache_miss:
+        .ifdef C68DOS
+        ldaa mem_address+2
+        staa cache_offset
+        jsr memory_choose_cache
+        ldx cache_current
+        stx story_io_buffer
+        clr dos_seek_offset
+        ldx mem_address
+        stx dos_seek_offset+1
+        clr dos_seek_offset+3
+        jsr story_seek
+        bcs memory_index_error
+        ldx #256
+        stx story_io_count
+        jsr story_read_some
+        bcs memory_index_error
+        tsta
+        bne memory_dos_count
+        cmpb cache_offset
+        bls memory_index_error
+memory_dos_count:
+        ldx #cache_start
+        tst cache_recent
+        beq memory_dos_tag
+        ldx #cache_second_start
+memory_dos_tag:
+        staa 3,x
+        stab 4,x
+        bra memory_cache_tag
+memory_index_error:
+        sec
+        rts
+        .else
         jsr memory_divide_address
 memory_divided:
         ldaa mem_sector
@@ -311,6 +367,7 @@ memory_cache_copy:
         tst cache_recent
         beq memory_cache_tag
         ldx #cache_second_start
+        .endif
 memory_cache_tag:
         ldaa mem_address+2
         suba cache_offset
@@ -351,8 +408,16 @@ memory_cache_probe:
         sbca 0,x
         bne memory_cache_probe_bad
         ldaa cache_offset
+        .ifdef C68DOS
+        tst 3,x
+        bne memory_cache_probe_ok
+        cmpa 4,x
+        bcc memory_cache_probe_bad
+memory_cache_probe_ok:
+        .else
         cmpa #252
         bcc memory_cache_probe_bad
+        .endif
         clc
         rts
 memory_cache_probe_bad:
@@ -361,8 +426,12 @@ memory_cache_probe_bad:
 memory_second_pointer:
         ldaa cache_base
         ldab cache_base+1
+        .ifdef C68DOS
+        adda #1
+        .else
         addb #252
         adca #0
+        .endif
         staa cache_current
         stab cache_current+1
         rts
@@ -390,6 +459,7 @@ memory_choose_second:
 
 ; Divide a 17-bit byte address by 252 in exactly 17 bit steps. Quotient is in
 ; mem_sector, remainder in mem_div+2; input mem_address stays unchanged.
+        .ifndef C68DOS
 memory_divide_address:
         ldaa mem_address
         staa mem_shift
@@ -436,6 +506,8 @@ memory_divide_next:
         clc
         rts
 
+        .endif
+
 ; Increment the full story address. The reader rejects overflow past V3 space.
 memory_next:
         inc mem_address+2
@@ -451,9 +523,15 @@ mem_pointer: .word 0
 mem_div: .byte 0,0,0
 mem_sector: .word 0
 cache_start: .byte 0,0,0
+        .ifdef C68DOS
+        .word 0
+        .endif
 cache_offset: .byte 0
 cache_second_valid: .byte 0
 cache_second_start: .space 3,0
+        .ifdef C68DOS
+        .word 0
+        .endif
 cache_recent: .byte 0
 cache_current: .word 0
 mem_shift: .space 3,0

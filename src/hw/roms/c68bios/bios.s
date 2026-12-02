@@ -7,6 +7,7 @@
     .global nmi_handler
     .global rst_handler
     .global flexboot
+    .global monitor, gets_raw, skip_spaces, putc, puts, getc, put_hex_byte
 
     .section ".bios","acr"
 
@@ -29,9 +30,12 @@ rst_handler:
     cmpa #'!'
     bne cold_start
     jmp monitor_start
+; A cold start establishes the UART and known SRAM bank selection
+; before giving the operator a window to interrupt automatic boot.
 cold_start:
     ; Give the operator about two seconds at 1 MHz to choose the monitor.
     clr nmi_valid
+    clr dos_active
     clra
     staa sram_page_low
     staa sram_page_high
@@ -67,6 +71,12 @@ startup_key_window:
     bne startup_dot
     ldx #s_crlf
     jsr puts
+    jsr cfs_mount
+    bcs startup_flex
+    jmp dos_shell
+; An unrecognized or invalid C68FS superblock leaves boot selection on
+; the established FLEX path. Explicit monitor F also jumps there.
+startup_flex:
     jmp flexboot
 startup_monitor:
     ldaa acia0_data         ; consume the key that selected the monitor
@@ -77,6 +87,7 @@ startup_monitor:
 monitor_start:
     sei
     clr nmi_valid
+    clr dos_active
     ; stack goes at the end of ram
     lds #ram_end     
 
@@ -164,6 +175,17 @@ parse_command:
         jmp     .cmd_resume
 
 .check_boot:
+        cmpa #'C'
+        bne .check_flex
+        ldab 1,x
+        bne .address
+        jsr cfs_mount
+        bcs .no_cfs
+        jmp dos_shell
+.no_cfs:
+        ldx #s_no_cfs
+        jmp puts
+.check_flex:
         ; F alone boots FLEX; F800 is a hex address to examine.
         cmpa    #'F'
         bne     .address
@@ -741,8 +763,18 @@ getc:
 ; string returned at bios_tmp
 
     .equ gets_count, bios_tmp + 0xff;
+    .equ gets_preserve_case, 0x9b27
 
 gets:
+    clr gets_preserve_case
+    bra gets_start
+; Share the monitor's line buffer, echo and editing. Preserve typed case
+; for C68 DOS pathnames. The monitor's gets entry folds lowercase to
+; uppercase for hex input and commands.
+gets_raw:
+    ldaa #1
+    staa gets_preserve_case
+gets_start:
     ldx #bios_tmp
 
     ; 255 characters left
@@ -774,6 +806,8 @@ gets:
 
     ; add character to buffer
     ; if 'a' <= A <= 'z', convert to uppercase
+    tst gets_preserve_case
+    bne .1
     cmpa #'a'
     bcs .1
     cmpa #'z'
@@ -834,9 +868,18 @@ gets:
 irq_handler:
     rti
 
+; The ROM owns the SWI vector in both boot modes. Only an application
+; launched by C68 DOS enables service dispatch. Monitor and FLEX use
+; the immediate RTI path while DOS is inactive.
 swi_handler:
+    tst dos_active
+    beq .inactive
+    jmp dos_swi
+.inactive:
     rti
 
+; The monitor uses its own stack while preserving the application
+; frame for R. Entering NMI does not switch either SRAM bank latch.
 nmi_handler:
     ; An NMI inside the monitor must not replace the first saved frame.
     tst nmi_valid
@@ -850,12 +893,16 @@ nmi_handler:
 .nmi_nested:
     rti
 
-; Keep this entry at the former MIKBUG $FFC0 address. No monitor RAM or
-; stack is needed: the boot sector takes ownership after the jump to $0100.
+s_no_cfs:
+    .string "No C68FS volume\r\n"
+
+; Keep this entry at the former MIKBUG $FFC0 address. The boot sector
+; takes ownership after the jump to $0100.
     .section ".boot","acr"
 flexboot:
     sei
     clr nmi_valid
+    clr dos_active
     ldaa #3
     staa acia0_reg
     ldaa #0x11

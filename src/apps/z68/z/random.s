@@ -85,6 +85,15 @@ rnd_init:
         bne rnd_nonce_ready
         inc rnd_nonce
 rnd_nonce_ready:
+        .ifdef C68DOS
+        ldaa rnd_nonce
+        eora rnd_state
+        staa rnd_state
+        ldaa rnd_nonce+1
+        eora rnd_state+1
+        staa rnd_state+1
+        ldaa #0x68
+        .else
         ldaa flex_poll_ticks
         eora flex_date+2
         eora rnd_state
@@ -94,6 +103,7 @@ rnd_nonce_ready:
         eora rnd_state+1
         staa rnd_state+1
         ldaa flex_date
+        .endif
         eora rnd_nonce
         eora rnd_state+2
         staa rnd_state+2

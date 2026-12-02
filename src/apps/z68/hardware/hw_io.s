@@ -1,8 +1,12 @@
 ; C68 FLEX console services. The raw input driver is fixed at $BF00;
 ; standard FLEX INCH routes through C68ECHO and would echo editing controls.
 ; getc returns a seven-bit character in A, preserving B and X.
+        .ifdef C68DOS
+        .include "dos_io.s"
+        .else
 getc:
         jmp 0xbf00
+        .endif
 ; Application console output uses FLEX, preserving the hardware abstraction.
 ; A is the character for putc. X points to a byte for print_hex_byte or to a
 ; big-endian word for print_hex_word. The word helper advances X to the second byte.
