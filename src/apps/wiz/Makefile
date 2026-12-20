@@ -1,0 +1,89 @@
+VASM := ../../tools/bin/vasm6800_std
+EMU := ../../emu
+FLEX := ../../os/flex2
+
+.PHONY: all test market training fighter dungeon forward encounter party-test hgr-store ansi probe run run-tcp clean
+TCP_PORT ?= 6800
+TRACE ?= 0
+EMU_TRACE = $(if $(filter 1,$(TRACE)),--trace,)
+all: build/w68.bin build/wiz-test.dsk
+
+build/w68.bin: w68.s combat-spells.inc
+	mkdir -p build
+	$(VASM) -maxerrors=0 -Fbin -L build/w68.lst -o $@ $<
+
+build/wiz-test.dsk: build/w68.bin $(wildcard W68/extracted/*.bin) W68/extracted/SCENARIO.DATA W68/extracted/SCENARIO.MESGS scripts/package.py $(wildcard W68-Gallery/[0-9][0-9]-*.txt) W68-Gallery
+	python3 scripts/package.py
+
+build/prompt-test: tests/prompt_test.cpp build/w68.bin
+	c++ -std=c++17 -O2 -I$(EMU)/src tests/prompt_test.cpp $(wildcard $(EMU)/src/cpu/*.cpp) $(wildcard $(EMU)/src/gen/*.g.cpp) $(EMU)/src/util/symbols.cpp $(EMU)/src/util/logging.cpp $(EMU)/src/util/logBuffer.cpp -o $@
+
+test: build/wiz-test.dsk build/prompt-test
+	./build/prompt-test
+	python3 W68/trace.py prompt --compare build/prompt.csv
+	python3 tests/verify_screen.py
+
+market: build/wiz-test.dsk build/prompt-test
+	./build/prompt-test market
+	python3 W68/trace.py market --compare build/market.csv
+	python3 tests/verify_screen.py market
+
+training: build/wiz-test.dsk build/prompt-test
+	./build/prompt-test training
+	python3 W68/trace.py training --compare build/training.csv
+	python3 tests/verify_screen.py training
+
+fighter: build/wiz-test.dsk build/prompt-test
+	./build/prompt-test fighter
+	python3 W68/trace.py fighter --compare build/fighter.csv
+	python3 tests/verify_screen.py fighter
+
+dungeon: build/wiz-test.dsk build/prompt-test probe
+	./build/prompt-test dungeon
+	python3 tests/verify_c68_dungeon.py dungeon
+
+forward: build/wiz-test.dsk build/prompt-test probe
+	./build/prompt-test forward
+	python3 tests/verify_c68_dungeon.py forward
+
+encounter: build/wiz-test.dsk build/prompt-test
+	python3 tests/dungeon_probe.py --any-wait --keys 'ETDAVE~Y~~AA++++++++^AY*ROSTER~L~GADAVE~~~EMLNWWWWWWWWRWWWRWWWWK' --out build/encounter-probe
+	./build/prompt-test encounter
+	python3 tests/verify_c68_dungeon.py encounter
+	./build/prompt-test encounter-ansi
+
+party-test: build/wiz-test.dsk build/prompt-test
+	python3 tests/verify_party.py
+	./build/prompt-test hgr-store
+
+hgr-store: build/wiz-test.dsk build/prompt-test
+	./build/prompt-test hgr-store
+
+ansi: build/wiz-test.dsk build/prompt-test probe
+	python3 tests/dungeon_probe.py --move W --out build/dungeon-w
+	python3 tests/dungeon_probe.py --move WW --out build/dungeon-ww
+	./build/prompt-test ansi
+	python3 tests/verify_ansi.py
+	./build/prompt-test ansi-repeat
+	python3 tests/verify_repeat_move.py
+	./build/prompt-test ansi-stairs
+	python3 tests/verify_stairs.py
+	./build/prompt-test explore-ansi E
+	python3 tests/verify_castle_ansi.py
+
+probe:
+	python3 tests/dungeon_probe.py
+	python3 tests/dungeon_probe.py --move F --out build/dungeon-forward
+	python3 tests/verify_dungeon_probe.py
+
+run: build/wiz-test.dsk
+	python3 scripts/session.py --prepare
+	$(EMU)/build/bin/emu --load ../../hw/roms/mikbug2/mikbug2.rom@E000 --sram-image $(shell python3 scripts/session.py) $(EMU_TRACE)
+
+run-tcp: build/wiz-test.dsk
+	python3 scripts/session.py --recover
+	$(EMU)/build/bin/emu --load ../../hw/roms/mikbug2/mikbug2.rom@E000 --sram-image $(shell python3 scripts/session.py) --tcp-console $(TCP_PORT) $(EMU_TRACE)
+
+clean:
+	@if [ -d build ]; then find build -mindepth 1 -maxdepth 1 ! -name '*.dsk' -exec rm -rf {} +; fi
+	rm -f build/flex2.dsk build/wiz-test.dsk build/party-test.dsk build/party-restart-test.dsk build/explore-disk.dsk build/explore-ansi-disk.dsk
