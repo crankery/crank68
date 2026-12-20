@@ -1,0 +1,10 @@
+disks/
+extracted/
+reference/
+art/
+build/
+__pycache__/
+*.log
+*.dsk
+*.png
+pictures/

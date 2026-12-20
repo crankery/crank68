@@ -1,0 +1,4 @@
+(sym_lib_table
+	(version 7)
+	(lib (name "C68II-DMA") (type "KiCad") (uri "${KIPRJMOD}/C68II-DMA.kicad_sym") (options "") (descr "Project-local MC6844 symbol"))
+)
