@@ -1,6 +1,6 @@
 # W68 • Apple Pascal on the Motorola 6800
 
-This is a private Python reference project for a future C68 port. It includes the two supplied Wizardry V2.1 disks. Python 3.9+ and the standard library suffice. Run from this directory.
+This is the Python reference for the C68 port. Supply your own Wizardry V2.1 `Boot.dsk` and `Scenario.dsk` in `disks/`. Python 3.9+ and the standard library suffice. Run from this directory.
 
     python3 verify.py
     python3 w68.py disks/Scenario.dsk --castle
@@ -15,7 +15,7 @@ Expected result is DAVE LEVEL 1 HUMAN FIGHTER (OK). The seed is fixed. The Castl
 
 ## Give this to Cortex
 
-Open this folder alongside the C68 sources. The first task is in PORT-6800.md. Start with the 54-step prompt trace. The disk images, generated game extracts and reference material are included for local use. Keep them private. The .gitignore excludes those files from ordinary commits.
+Open this folder alongside the C68 sources. The original porting brief is in `PORT-6800.md`. Git ignores local disk images, generated game extracts, and reference artifacts.
 
 ## Contents
 
