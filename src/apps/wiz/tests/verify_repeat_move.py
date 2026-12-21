@@ -2,6 +2,7 @@
 import csv
 from pathlib import Path
 import re
+from ansi_status import location
 
 root = Path(__file__).resolve().parents[1]
 serial = (root / 'build/ansi-repeat-output.bin').read_bytes()
@@ -9,11 +10,10 @@ last = serial.rfind(b'\x1b[2J')
 if last < 0:
     raise SystemExit('Missing final ANSI redraw')
 tail = serial[last:]
-position = re.search(rb'\x1b\[22;41H([^\x1b]*)', tail)
-key = re.search(rb'\x1b\[23;41H([^\x1b]*)', tail)
-if not position or b'E0 N2 L1 H0' not in position[1]:
+key = re.search(rb'\x1b\[25;41H([^\x1b]*)', tail)
+if location(tail) != (0, 2, 1, 0):
     raise SystemExit('Second W did not advance north')
-if not key or b'Last key: W' not in key[1] or b'BLOCKED' in key[1]:
+if not key or b'Key W' not in key[1] or b'BLOCKED' in key[1]:
     raise SystemExit('Second W was not reported as a successful move')
 if b'\r\n' in tail:
     raise SystemExit('ANSI redraw scrolled')

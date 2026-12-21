@@ -1,6 +1,9 @@
 VASM := ../../tools/bin/vasm6800_std
 EMU := ../../emu
 FLEX := ../../os/flex2
+C68BIOS := ../../hw/roms/c68bios
+BIOS_ROM := $(C68BIOS)/c68.rom
+GALLERY := assets/W68-Gallery
 
 .PHONY: all test market training fighter dungeon forward encounter party-test hgr-store ansi probe run run-tcp clean
 TCP_PORT ?= 6800
@@ -8,11 +11,15 @@ TRACE ?= 0
 EMU_TRACE = $(if $(filter 1,$(TRACE)),--trace,)
 all: build/w68.bin build/wiz-test.dsk
 
-build/w68.bin: w68.s combat-spells.inc
+build/spell-translations.inc: assets/spell-translations.csv asm/combat-spells.inc scripts/pack_spell_translations.py
+	mkdir -p build
+	python3 scripts/pack_spell_translations.py $@
+
+build/w68.bin: w68.s $(wildcard asm/*.inc) assets/splash.txt build/spell-translations.inc
 	mkdir -p build
 	$(VASM) -maxerrors=0 -Fbin -L build/w68.lst -o $@ $<
 
-build/wiz-test.dsk: build/w68.bin $(wildcard W68/extracted/*.bin) W68/extracted/SCENARIO.DATA W68/extracted/SCENARIO.MESGS scripts/package.py $(wildcard W68-Gallery/[0-9][0-9]-*.txt) W68-Gallery
+build/wiz-test.dsk: build/w68.bin $(wildcard W68/extracted/*.bin) W68/extracted/SCENARIO.DATA W68/extracted/SCENARIO.MESGS scripts/package.py $(wildcard $(GALLERY)/[0-9][0-9]-*.txt) $(GALLERY)
 	python3 scripts/package.py
 
 build/prompt-test: tests/prompt_test.cpp build/w68.bin
@@ -60,6 +67,8 @@ hgr-store: build/wiz-test.dsk build/prompt-test
 	./build/prompt-test hgr-store
 
 ansi: build/wiz-test.dsk build/prompt-test probe
+	./build/prompt-test splash
+	python3 tests/verify_splash.py
 	python3 tests/dungeon_probe.py --move W --out build/dungeon-w
 	python3 tests/dungeon_probe.py --move WW --out build/dungeon-ww
 	./build/prompt-test ansi
@@ -76,13 +85,16 @@ probe:
 	python3 tests/dungeon_probe.py --move F --out build/dungeon-forward
 	python3 tests/verify_dungeon_probe.py
 
-run: build/wiz-test.dsk
-	python3 scripts/session.py --prepare
-	$(EMU)/build/bin/emu --load ../../hw/roms/mikbug2/mikbug2.rom@E000 --sram-image $(shell python3 scripts/session.py) $(EMU_TRACE)
+$(BIOS_ROM): $(wildcard $(C68BIOS)/*.s) $(C68BIOS)/c68.ln $(C68BIOS)/tools/build_tag.py
+	$(MAKE) -C $(C68BIOS) all
 
-run-tcp: build/wiz-test.dsk
+run: build/wiz-test.dsk $(BIOS_ROM)
+	python3 scripts/session.py --prepare
+	$(EMU)/build/bin/emu --load $(BIOS_ROM)@E000 --sram-image $(shell python3 scripts/session.py) $(EMU_TRACE)
+
+run-tcp: build/wiz-test.dsk $(BIOS_ROM)
 	python3 scripts/session.py --recover
-	$(EMU)/build/bin/emu --load ../../hw/roms/mikbug2/mikbug2.rom@E000 --sram-image $(shell python3 scripts/session.py) --tcp-console $(TCP_PORT) $(EMU_TRACE)
+	$(EMU)/build/bin/emu --load $(BIOS_ROM)@E000 --sram-image $(shell python3 scripts/session.py) --tcp-console $(TCP_PORT) $(EMU_TRACE)
 
 clean:
 	@if [ -d build ]; then find build -mindepth 1 -maxdepth 1 ! -name '*.dsk' -exec rm -rf {} +; fi

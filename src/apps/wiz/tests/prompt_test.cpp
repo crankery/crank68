@@ -8,6 +8,8 @@ int main(int argc, char **argv) {
   try {
     const std::string test = argc > 1 ? argv[1] : "prompt";
     const bool castle = test != "prompt";
+    const bool ansi = test == "splash" || test == "ansi" || test == "ansi-repeat" ||
+                      test == "ansi-stairs" || test == "encounter-ansi" || test == "explore-ansi";
     std::string game_keys = test == "training" ? "ET" :
         test == "fighter" ? "ETDAVE~Y~~AA++++++++^AY*ROSTER~" :
         test == "dungeon" ? "ETDAVE~Y~~AA++++++++^AY*ROSTER~L~GADAVE~~~EMLN" :
@@ -33,10 +35,13 @@ int main(int argc, char **argv) {
     const auto wait = symbol("../../os/flex2/build/c68flex.lst", "C68INW");
     const auto step = sym("vm_step"), done = sym("input_wait");
     const auto spell_wait = sym("spell_wait");
+    const auto maze_help_wait = sym("maze_help_wait");
+    const auto splash_wait = sym("splash_wait");
     const auto unitread = sym("csp_unitread");
     const auto unsupported = sym("unsupported"), failed = sym("failed");
     const auto pc = sym("pc"), sid = sym("sid"), proc = sym("proc");
     const auto frames = sym("frame_count"), sp = sym("vm_sp");
+    const auto flood_sp = sym("flood_sp"), flood_base = sym("code11_base");
     const auto val16 = [&](uint16_t a) { return unsigned(bus.ram[a])*256+bus.ram[a+1]; };
     std::ofstream trace("build/"+test+".csv");
     trace << "step,segment,procedure,pc,opcode,frames,depth,tos\n";
@@ -47,10 +52,21 @@ int main(int argc, char **argv) {
     bool command=false;
     bool returning_to_flex=false;
     size_t game_next=0;
+    unsigned splash_key_at=0;
+    size_t splash_output_size=0;
     std::copy_n(bus.disk.begin(),256,bus.ram.begin()+0x100);
     cpu.s_.pc=0x100;
     const auto maze_begin = sym("maze_base"), stack_floor = sym("stack_floor");
     for(unsigned n=0;n<600000000;++n) {
+      if (ansi && command && !steps && cpu.s_.pc==splash_wait) {
+        splash_output_size=bus.output.size();
+        splash_key_at=n+(test=="splash" ? 10000 : 1);
+      }
+      if (splash_key_at && n==splash_key_at) {
+        require(!steps && bus.input<0 && bus.output.size()==splash_output_size,
+                "Splash advanced before a key arrived");
+        bus.input='E';
+      }
       if (cpu.s_.pc==0xb406 && command) ++fms_calls;
       if (steps && cpu.s_.sp >= maze_begin && cpu.s_.sp < stack_floor)
         throw std::runtime_error("CPU stack overlapped W68 workspace");
@@ -61,18 +77,21 @@ int main(int argc, char **argv) {
         const unsigned s=bus.ram[sid], p=val16(pc);
         const unsigned depth=(val16(sp)-0x8800)/2;
         const unsigned op=bus.ram[(s==1?0x7200:s==11?0x8c00:0x3500)+p];
+        const auto frame_depth = bus.ram[frames] + (val16(flood_sp) - flood_base) / 3;
         trace << ++steps << ',' << s << ',' << unsigned(bus.ram[proc]) << ','
               << std::hex << std::uppercase << std::setw(4) << std::setfill('0') << p << ','
-              << std::setw(2) << op << std::dec << ',' << unsigned(bus.ram[frames]) << ',' << depth << ',';
+              << std::setw(2) << op << std::dec << ',' << frame_depth << ',' << depth << ',';
         if(depth) trace << std::hex << std::uppercase << std::setw(4) << std::setfill('0') << val16(val16(sp)-2) << std::dec;
         trace << '\n';
       }
-      const bool waiting = cpu.s_.pc==done || cpu.s_.pc==spell_wait;
+      const bool waiting = cpu.s_.pc==done || cpu.s_.pc==spell_wait || cpu.s_.pc==maze_help_wait;
       if (command && steps && cpu.s_.pc==0xad03) returning_to_flex=true;
       const bool flex_prompt = returning_to_flex && cpu.s_.pc==wait;
       if(command && steps>0 && (waiting || flex_prompt) && game_next==game_keys.size()) {
         if (test == "hgr-store") {
-          const auto protected_code = uint16_t(unitread);
+          const auto protected_code = sym("scenario_prepare");
+          require(protected_code >= 0x2000 && protected_code + 40 <= 0x4000,
+                  "Test code must overlap the Apple graphics page");
           const auto original = bus.ram[protected_code];
           bus.ram[sp] = 0x88;
           bus.ram[sp+1] = 0x06;
@@ -87,7 +106,7 @@ int main(int argc, char **argv) {
                   "HGR byte store omitted resource marker");
 
           // Encounter portraits clear 22-byte runs on the Apple graphics page.
-          const auto fill_start = uint16_t(unitread + 18);
+          const auto fill_start = uint16_t(protected_code + 18);
           const auto first = bus.ram.begin() + fill_start;
           const std::vector<uint8_t> code(first, first + 22);
           const auto output_start = bus.output.size();
@@ -137,6 +156,8 @@ int main(int argc, char **argv) {
                     << " cpu=" << n << " fms=" << fms_calls << '\n';
           return 0;
         }
+        if (test=="splash")
+          require(splash_key_at && bus.input<0, "Splash key reached the Castle input");
         const unsigned expected_steps=test=="encounter" || test=="encounter-ansi"?77354:test=="ansi-stairs"?43490:test=="ansi-repeat"?46244:test=="forward" || test=="ansi"?44931:test=="dungeon"?43618:test=="fighter"?10560:test=="training"?658:castle?321:54;
         require(steps==expected_steps,"Unexpected guest step count "+std::to_string(steps));
         const std::string expected_text=test=="encounter-ansi"?"\x1b[9;1HCOMBAT":test=="encounter"?"[RESOURCE graphics.HGR dst=20A9 bytes=000A]":test=="ansi" || test=="ansi-repeat" || test=="ansi-stairs"?"\x1b[2J":(test=="dungeon" || test=="forward")?"L)EAVE THE CAMP.":test=="fighter"?"YOU MAY L)EAVE WHEN READY":test=="training"?"TRAINING GROUNDS":castle?"MARKET":" SCENARIO MASTER IN DRV 1, PRESS [RET]";
@@ -157,7 +178,7 @@ int main(int argc, char **argv) {
       if(cpu.s_.pc==wait && bus.input<0) {
         if(next<keys.size()) bus.input=uint8_t(keys[next++]);
         else if(!command && bus.output.size()>=3 && bus.output.substr(bus.output.size()-3)=="+++") {
-          keys=test=="ansi" || test=="ansi-repeat" || test=="ansi-stairs" || test=="encounter-ansi" || test=="explore-ansi"?"1.W68A\r":castle?"1.W68C\r":"1.W68\r";next=0;command=true;
+          keys=ansi?"1.W68A\r":castle?"1.W68C\r":"1.W68\r";next=0;command=true;
         }
       }
       try { cpu.step(); }

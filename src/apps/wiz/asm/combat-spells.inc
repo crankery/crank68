@@ -1,12 +1,22 @@
-; The picker replaces the typed input call in ANSI combat only. It returns
-; a Pascal string to CUTIL_P11, which retains its spell and target checks.
+; Return a Pascal spell name to the guest, which validates and casts it.
         .equ spell_choices, 0x83c0
         .org 0x8900
 native_extra:
+        cmpa #17
+        beq native_message_pause
+        cmpa #18
+        bne native_extra_check_key
+native_message_pause:
+        jmp graphics_note_delay
+native_extra_check_key:
         cmpa #29
         bne spell_check_call
         jmp native_key_pending
 spell_check_call:
+        cmpa #14
+        bne spell_check_combat
+        jmp camp_spell_check
+spell_check_combat:
         cmpa #25
         bne spell_regular_call
         tst ansi_mode
@@ -27,6 +37,7 @@ spell_picker:
         ldx lex_parent          ; CUTIL_P02 local 8 is the zero-based actor
         ldx 4,x
         ldab 14,x
+spell_actor_start:
         ldx #globals+146
         stx spell_record
 spell_actor_seek:
@@ -42,18 +53,17 @@ spell_actor_next:
         bra spell_actor_seek
 
 spell_menu:
-        jsr graphics_spell_clear
-        ldaa #9
+        ldx #ansi_clear
+        jsr emit_text
+        ldaa #25
         ldab #1
         jsr ansi_pos
-        ldx #spell_title
-        jsr emit_text
-        ldx #combat_actor
-        jsr emit_text
+        jsr spell_actor_title
+        jsr spell_remaining
         clr spell_count
-        ldaa #4
+        ldaa #1
         staa spell_row
-        ldaa #41
+        ldaa #1
         staa spell_col
         ldx #spell_catalog
 spell_scan:
@@ -66,11 +76,12 @@ spell_scan_entry:
         inx
         inx
         stx spell_name
-        ldx spell_record
-spell_slot_seek:
-        inx
-        decb
-        bne spell_slot_seek
+        jsr spell_available_here
+        bcs spell_skip
+        ldx spell_name
+        dex
+        ldab 0,x
+        jsr spell_slot_address
         ldaa 1,x
         bmi spell_skip
         oraa 0,x
@@ -134,14 +145,14 @@ spell_choice_store:
         jsr outch
         ldx spell_name
         jsr emit_text
+        jsr spell_show_translation
         inc spell_row
         ldaa spell_row
-        cmpa #20
+        cmpa #25
         bne spell_item_done
-        ldaa #4
+        ldaa #1
         staa spell_row
-        ldaa spell_col
-        adda #13
+        ldaa #41
         staa spell_col
 spell_item_done:
         rts
@@ -150,11 +161,7 @@ spell_prompt_reset:
         clr spell_number
         clr spell_digits
 spell_prompt_draw:
-        ldaa #12
-        ldab #1
-        jsr ansi_pos
-        ldx #ansi_erase_line
-        jsr emit_text
+        jsr spell_prompt_position
         ldx #spell_prompt
         tst spell_count
         bne spell_prompt_print
@@ -224,12 +231,18 @@ spell_select:
         cmpb spell_count
         bls spell_pick
 spell_bad_choice:
-        ldaa #13
-        ldab #1
-        jsr ansi_pos
+        clr spell_number
+        clr spell_digits
+        jsr spell_prompt_position
         ldx #spell_invalid
         jsr emit_text
-        jmp spell_prompt_reset
+        jmp spell_wait
+spell_prompt_position:
+        ldaa #25
+        ldab #41
+        jsr ansi_pos
+        ldx #ansi_erase_line_tail
+        jmp emit_text
 spell_pick:
         ldx #spell_choices-1
 spell_pick_seek:
@@ -255,8 +268,14 @@ spell_cancel:
         ldx #spell_blank
 spell_result:
         stx spell_name
+        jsr spell_prompt_position
+        jsr ansi_clear_prompt
+        ldaa sid
+        cmpa #18
+        beq spell_pop_dest
         jsr pop                 ; P25 row
         jsr pop                 ; P25 column
+spell_pop_dest:
         jsr pop                 ; destination Pascal string
         ldx value
         stx spell_dest
@@ -278,17 +297,32 @@ spell_finish:
         ldx value
         ldaa spell_digits
         staa 0,x
+        ldab sid
+        cmpb #18
+        bne spell_finish_guest
+        jmp camp_spell_finish
+spell_finish_guest:
         jmp vm_step
 
 spell_title: .ascii "COMBAT SPELLS FOR "
         .byte 4
-spell_prompt: .ascii "Spell number + Return   Esc back "
+spell_prompt: .ascii "Number + Return, Esc "
         .byte 4
-spell_empty: .ascii "No spells available. Return or Esc goes back."
+spell_empty: .ascii "No spells available. Enter/Esc"
         .byte 4
-spell_invalid: .ascii "Choose a number from the list."
+spell_invalid: .ascii "Choose a number from the list. "
+        .byte 4
+ansi_erase_line_tail: .byte 27
+        .ascii "[K"
         .byte 4
 spell_blank: .byte 4
+spell_slot_address:
+        ldx spell_record
+spell_slot_seek:
+        inx
+        decb
+        bne spell_slot_seek
+        rts
 spell_record: .word 0
 spell_name: .word 0
 spell_dest: .word 0
@@ -302,8 +336,7 @@ spell_digits: .byte 0
 spell_digit: .byte 0
 spell_key: .byte 0
 
-; WIZARDRY_P29 polls the keyboard during an Inn stay. Drop the two
-; function result placeholders and return a Pascal Boolean.
+; WIZARDRY_P29 polls the keyboard during an Inn stay.
 native_key_pending:
         ldx #resource_key_pending
         stx resource_ptr
@@ -313,12 +346,10 @@ native_key_pending:
         jsr pop
         jsr pop
         clr value
-        ldaa 0xe010             ; C68 ACIA receive data register full
+        ldaa 0xe010
         anda #1
         staa value+1
         jmp push_loop
-resource_key_pending: .ascii "\r\n[RESOURCE device.WIZARDRY_P29 site="
-        .byte 4
 
 ; After the immutable segment 11 image and before the VM frame descriptors.
         .org 0x9230
@@ -334,6 +365,9 @@ spell_catalog:
         .byte 4
         .byte 3, 0x92
         .ascii "KATINO"
+        .byte 4
+        .byte 4, 0x92
+        .ascii "DUMAPIC"
         .byte 4
         .byte 5, 0x94
         .ascii "DILTO"
@@ -443,6 +477,9 @@ spell_catalog:
         .byte 41, 0xa8
         .ascii "LITOKAN"
         .byte 4
+        .byte 42, 0xa8
+        .ascii "KANDI"
+        .byte 4
         .byte 43, 0xa8
         .ascii "DI"
         .byte 4
@@ -468,3 +505,39 @@ spell_catalog:
         .ascii "KADORTO"
         .byte 4
         .byte 0
+
+; Native display code and strings in the CUTIL overlay. The original
+; procedure dictionary still ends at the unextended segment size.
+        .org overlay_base+cutil_size
+spell_overlay_start:
+spell_show_translation:
+        ldx #spell_separator
+        jsr emit_text
+        ldaa spell_id
+        ldx #spell_translation_table
+spell_translation_seek:
+        inx
+        deca
+        bne spell_translation_seek
+        ldab 0,x
+        ldx #spell_translation_first
+        ldaa spell_id
+        cmpa #27
+        bcs spell_translation_text
+        ldx #spell_translation_second
+spell_translation_text:
+        tstb
+        beq spell_translation_emit
+        inx
+        decb
+        bra spell_translation_text
+spell_translation_emit:
+        jmp emit_text
+spell_separator: .ascii " - "
+        .byte 4
+        .include "build/spell-translations.inc"
+spell_mage_label: .ascii "Mage "
+        .byte 4
+spell_priest_label: .ascii " Priest "
+        .byte 4
+spell_overlay_end:

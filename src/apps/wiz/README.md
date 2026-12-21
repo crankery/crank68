@@ -4,12 +4,27 @@
 under C68 FLEX. The current C68 build reaches the dungeon RUNNER command wait
 from a preserved Castle state, then accepts `F` and reaches the next wait with
 a changed wall view. It prints 40-column text and an ASCII maze over serial.
-Graphics and device calls, scenario paging, and segment asset loads emit
-`[RESOURCE ...]` markers with identities and arguments. See
+The plain serial build logs graphics and device calls, scenario paging, and
+segment asset loads as `[RESOURCE ...]` markers with identities and arguments. See
 [DUNGEON.md](DUNGEON.md) for the exact route and output files.
+
+The original W68 port is available under the [MIT License](LICENSE). The
+original Wizardry story, Pascal code, and other original game materials are
+excluded.
 
 The C68 harness, verification scripts, and Python dungeon probe live in
 `tests/`. Interactive tools and the FLEX image packager live in `scripts/`.
+The assembly entry point, `w68.s`, includes the implementation files in `asm/`
+in the order required by the C68 memory map.
+
+- `pcode.inc` and `pcode-frames.inc` implement the interpreter, procedure
+  calls, and guest stack. `pascal-runtime.inc` handles runtime calls.
+- `screen.inc`, `graphics.inc`, `maze.inc`, and `portraits.inc` draw the
+  serial display. `combat-spells.inc` contains the spell picker.
+- `flex.inc` and `flex-seek.inc` handle FLEX input and disk paging.
+  `party.inc` persists the party, and `devices.inc` handles Wizardry device
+  calls and resource reporting.
+
 Build the sibling C68 FLEX image once, then run the checks here:
 
     make -C ../../os/flex2 image
@@ -37,15 +52,17 @@ graphics page writes are reported as resource calls instead of damaging W68.
 `make hgr-store` checks that direct P-code graphics writes cannot overwrite
 W68 code in the overlapping Apple II high resolution page.
 The ANSI build shows enemy groups and 15×15 ASCII portraits in the upper
-right during combat. The build packs the 28 numbered drawings in `W68-Gallery/` into
+right during combat. The build packs the 28 numbered drawings in `assets/W68-Gallery/` into
 `ART.DAT` on FLEX drive 1. W68A uses the game's portrait number for encounters
 and treasure, and shows location art in town and Camp. The party stays in the
-upper left, above commands and recent action messages with hit counts and damage. In
+upper left, above commands and recent action messages with hit counts and damage.
+The roster updates HP and status alongside those messages during the round. In
 the supplied party replay, `U` returns to DAVE's options; `F` advances to
 BRONN's options. After all six characters choose an action, press Return to
-fight or `B` to redo the choices. The `Last key` line confirms each key was
+fight or `B` to redo the choices. The `Key` field confirms each key was
 received. `S` opens a numbered list of the current character's known combat
-spells with slots left. Enter a number and press Return, then follow the game's
+spells with slots left, alongside their translations from the manual. Enter a
+number and press Return, then follow the game's
 target prompt when needed. Escape or an empty Return goes back to the action
 menu. Victory shows experience and chest choices. After the chest choice,
 the next maze prompt retains the experience and the game's visible gold or item
@@ -60,16 +77,37 @@ maze prompt, that Training Grounds keeps the party assembled,
 and that a restart restores it. Cross-segment calls preserve the caller's lexical frame,
 which combat procedures need to read the party correctly.
 
-To use the interactive emulator, run `make run`, enter `F` at the MIKBUG
-prompt to boot FLEX, then enter `1.W68A` at the FLEX prompt. `W68A.CMD` starts
-from the Castle fixture with an 80×25 ANSI display. In the dungeon it puts the
-roster in the upper left, commands and messages below it, and the maze or
-encounter in the right pane above the debug rows. It shows the stairs
-question explicitly after leaving camp. `E`, `N`, `L`, and `H` show East, North, level,
-and heading. A forward key that leaves East and North unchanged shows `BLOCKED`.
-At level zero, the Castle view clears the maze pane and shows general prompt guidance.
-The `Last key` field confirms that raw serial
-input was received; FLEX does not echo it. `W68C.CMD` retains the plain serial
+To use the interactive emulator, run `make run` and let the C68 BIOS boot
+FLEX automatically. Enter `1.W68A` at the FLEX prompt. `W68A.CMD` starts
+with the 20-row drawing in `assets/splash.txt`. Press any key to go to the
+Castle on the 80×25 ANSI display. In the dungeon it puts the
+roster in the upper left, messages below it, and the maze or encounter in the
+right pane. The maze roster starts on the first row and gives current/max HP
+and status for each member. Press `?` for maze commands and `V` to switch between first-person
+and overhead views without taking a turn. Both use the same visible squares
+and can draw five squares ahead with MILWA or LOMILWA and quick plotting off.
+The first-person view outlines doors ahead and marks side doors with `:`.
+In the overhead view `^` marks the party, `#` marks walls, and `D` marks doors.
+Both show `DARK` when darkness blocks the view. The game shows the stairs
+question explicitly after leaving camp. The bottom row puts controls on the
+left and the status on the right. The status shows an `@` location code in
+the dungeon and the last key received over serial. Active light and party
+protection appear as `LIGHT` and `PROTECT` beside the maze controls. A forward
+key that leaves the party in place shows `BLOCKED`. An asterisk appears
+during resource activity and clears when the next prompt is ready. To look up
+your east and north coordinates, dungeon level, and heading, pass the code to
+`python3 scripts/maze_position.py @6CADB7`, substituting the code on your screen.
+At level zero, the Castle view shows the last key. W68A hides the terminal
+cursor during play and restores it when returning to FLEX.
+Maze, combat, treasure, camp, and town messages share a rolling log.
+Combat choices scroll above the next character's options. When a prompt
+closes, the log fills the space again. Press Return at the normal maze prompt
+to clear the log. Camp and town show its latest lines below the location art.
+In camp, inspect a character and choose `S` to open the numbered spell picker.
+It lists known spells with slots available for camp use, with the same translations as the
+combat picker. Enter a number and press Return to choose, or press Esc to cancel.
+The Mage and Priest counters show remaining casts for spell levels 1 through 7.
+`W68C.CMD` retains the plain serial
 trace display for tests. `W68.CMD` enters the ordinary scenario prompt; the
 native Apple II boot path beyond it is still separate work. The scripted
 dungeon route starts with `ETDAVE` and is recorded in `DUNGEON.md`.
@@ -79,7 +117,8 @@ to `127.0.0.1:6800`, with local echo and line editing off. The emulator waits
 for a client before booting. `make run-tcp TCP_PORT=6801` selects another port.
 Use `make run-tcp TRACE=1` to include recent CPU instructions in
 `emu_traceback.log` if the emulator exits on an error.
-At the MIKBUG and FLEX prompts, enter `F` and `1.W68A` as above.
+Wait for the FLEX prompt before entering `1.W68A`. A key during the BIOS
+startup countdown opens the BIOS monitor.
 From another terminal, a socat client is:
 
     socat STDIO,raw,echo=0,escape=0x1d TCP:127.0.0.1:6800

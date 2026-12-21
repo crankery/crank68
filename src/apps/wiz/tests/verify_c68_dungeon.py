@@ -23,14 +23,15 @@ for i, (want, got) in enumerate(zip(expected, actual), 1):
 
 serial = (root / 'build' / f'{case}-output.bin').read_bytes()
 for marker, path, rows in ((b'W68 SCREEN\r\n', 'screen.txt', 24),
-                           (b'W68 MAZE\r\n', 'maze.txt', 20)):
+                           (b'W68 MAZE\r\n', 'cell-maze.txt', 20)):
     if marker not in serial:
         raise SystemExit(f'{case}: missing {marker!r}')
     screen = serial.rsplit(marker, 1)[1].split(b'\r\n')[:rows]
     if len(screen) != rows or any(len(row) != 40 for row in screen):
         raise SystemExit(f'{case}: expected {rows} rows of 40 ASCII columns')
     shown = '\n'.join(row.decode('ascii').rstrip() for row in screen).rstrip() + '\n'
-    if shown != (reference / path).read_text():
+    want = '\n'.join(row.rstrip() for row in (reference / path).read_text().splitlines()).rstrip() + '\n'
+    if shown != want:
         raise SystemExit(f'{case}: {path} differs from the probe')
 
 markers = [line.decode('ascii') for line in serial.splitlines()

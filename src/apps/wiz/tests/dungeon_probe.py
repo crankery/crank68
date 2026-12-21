@@ -8,6 +8,8 @@ import csv
 from pathlib import Path
 import sys
 
+from maze_view import lookahead_cell, render_cells
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'W68'))
 from w68 import Machine, Stop, keys_for, signed  # noqa: E402
 
@@ -105,6 +107,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     vm = Probe(ROOT / 'W68/disks/Scenario.dsk', keys_for(args.keys + args.move))
     vm.castle()
+    cells = []
     with (args.out / 'trace.csv').open('w', newline='') as stream:
         writer = csv.writer(stream, lineterminator='\n')
         writer.writerow(FIELDS)
@@ -112,6 +115,28 @@ def main():
             f = vm.frames[-1]
             seg, proc = f['key']
             pc = f['pc']
+            if (seg, proc) == (20, 2):
+                if pc == 0x0424:
+                    cells.clear()
+                elif pc == 0x04C6:
+                    left = vm.stack[-1]
+                    flank_left = flank_right = 0
+                elif pc == 0x04D7:
+                    flank_left = vm.stack[-1]
+                elif pc == 0x04ED:
+                    right = vm.stack[-1]
+                elif pc == 0x04FD:
+                    flank_right = vm.stack[-1]
+                elif pc == 0x0512:
+                    front = vm.stack[-1]
+                    cells.append((left, right, front, flank_left, flank_right))
+                    if not front and vm.get(f['base'] + 24) == 1:
+                        floor = f['parent']['base'] + 6
+                        extra = lookahead_cell(vm.ram[floor:floor + 894],
+                                               vm.get(f['base'] + 22), vm.get(f['base'] + 20),
+                                               vm.get(vm.glob + 44))
+                        if extra:
+                            cells.append(extra)
             op = vm.procs[f['key']][0][pc]
             tos = f'{vm.stack[-1]:04X}' if vm.stack else ''
             writer.writerow((step, seg, proc, f'{pc:04X}', f'{op:02X}',
@@ -128,6 +153,7 @@ def main():
         raise SystemExit(f'Did not reach RUNNER input: {reason} at {vm.where}')
     maze = ascii_maze(vm.lines)
     (args.out / 'maze.txt').write_text(maze + '\n')
+    (args.out / 'cell-maze.txt').write_text('\n'.join(render_cells(cells)) + '\n')
     (args.out / 'resources.txt').write_text('\n'.join(vm.resources) + '\n')
     (args.out / 'screen.txt').write_text(vm.display() + '\n')
     (args.out / 'serial.txt').write_text('\n'.join(vm.events) + '\n' + maze + '\n')
