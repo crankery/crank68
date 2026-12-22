@@ -57,26 +57,19 @@ graphics_portrait:
 portrait_open:
         staa portrait_skip
         jsr ansi_activity
-        jsr clear_file_fcb
-        ldx #file_fcb
-        ldaa #'A'
-        staa 4,x
-        staa 13,x
-        ldaa #'R'
-        staa 5,x
+        jsr init_file_fcb
+        ldx #0x4152             ; AR
+        stx file_fcb+7
         ldaa #'T'
-        staa 6,x
-        staa 14,x
-        ldaa #'D'
-        staa 12,x
+        staa file_fcb+9
+        ldx #file_fcb
         ldaa #1
-        staa 3,x
         staa 0,x
         jsr fms
         bne portrait_done
         ldaa #0xff
         staa file_fcb+59
-        ; ART.DAT stores one portrait per 252-byte sector payload.
+        ; W68ART.DAT stores one portrait per 252-byte sector payload.
         ; A normal FMS read with index zero follows the next file link.
 portrait_sector:
         ldx #file_fcb

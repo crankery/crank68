@@ -6,6 +6,11 @@ import sys
 
 SECTOR = 256
 DRIVE_BYTES = 512 * 1024
+LEGACY_SAVE_NAMES = {'W68SCEN.DAT': 'SCEN.DAT', 'W68PARTY.DAT': 'PARTY.DAT'}
+
+
+class MissingFlexFile(ValueError):
+    """The requested file is absent from the FLEX directory."""
 
 
 def file_sectors(image, name):
@@ -31,14 +36,17 @@ def file_sectors(image, name):
             offsets.append(position)
             track, sector = image[position:position + 2]
         return offsets
-    raise ValueError(f'Missing {name} on drive 1')
+    legacy_name = LEGACY_SAVE_NAMES.get(name)
+    if legacy_name is not None:
+        return file_sectors(image, legacy_name)
+    raise MissingFlexFile(f'Missing {name} on drive 1')
 
 
 def carry_scenario_state(fresh, previous):
-    old = file_sectors(previous, 'SCEN.DAT')
-    new = file_sectors(fresh, 'SCEN.DAT')
+    old = file_sectors(previous, 'W68SCEN.DAT')
+    new = file_sectors(fresh, 'W68SCEN.DAT')
     if len(old) != len(new):
-        raise ValueError('SCEN.DAT changed size; cannot carry saved state')
+        raise ValueError('W68SCEN.DAT changed size; cannot carry saved state')
     for source_offset, dest_offset in zip(old, new):
         fresh[dest_offset + 4:dest_offset + SECTOR] = previous[
             source_offset + 4:source_offset + SECTOR]
@@ -60,10 +68,10 @@ def put_file_data(image, name, data):
 
 def carry_party_choice(fresh, previous):
     try:
-        put_file_data(fresh, 'PARTY.DAT', file_data(previous, 'PARTY.DAT')[:7])
-    except ValueError as error:
-        if str(error) != 'Missing PARTY.DAT on drive 1':
-            raise
+        choice = file_data(previous, 'W68PARTY.DAT')[:7]
+    except MissingFlexFile:
+        return
+    put_file_data(fresh, 'W68PARTY.DAT', choice)
 
 
 def recover_roster(scenario):
@@ -86,14 +94,14 @@ def prepare_party(image, package, *, recover=False):
     """Build a Castle startup state from the saved ordered roster slots."""
     from cheat_party import RECORD_SIZE, ROSTER_SLOTS, record_offset, record_name
 
-    choice = file_data(image, 'PARTY.DAT')[:7]
+    choice = file_data(image, 'W68PARTY.DAT')[:7]
     count = choice[0]
     requested = list(choice[1:1 + count])
     if count > 6 or len(requested) != count or len(set(requested)) != count or any(
             slot >= ROSTER_SLOTS for slot in requested):
-        raise ValueError('Invalid saved party in PARTY.DAT')
-    state = bytearray(file_data(package, 'WIZ0.DAT')[:3438])
-    scenario = bytearray(file_data(image, 'SCEN.DAT'))
+        raise ValueError('Invalid saved party in W68PARTY.DAT')
+    state = bytearray(file_data(package, 'W680.DAT')[:3438])
+    scenario = bytearray(file_data(image, 'W68SCEN.DAT'))
     if recover:
         recover_roster(scenario)
     slots = [slot for slot in requested
@@ -101,7 +109,7 @@ def prepare_party(image, package, *, recover=False):
              and record_name(record) and record[0x28] != 7]
     count = len(slots)
     if slots != requested:
-        put_file_data(image, 'PARTY.DAT', bytes((count, *slots)) +
+        put_file_data(image, 'W68PARTY.DAT', bytes((count, *slots)) +
                       bytes((255,)) * (6 - count))
     state[4:6] = count.to_bytes(2, 'little')
     state[10:12] = count.to_bytes(2, 'little')
@@ -112,8 +120,8 @@ def prepare_party(image, package, *, recover=False):
         scenario[start:start + RECORD_SIZE] = record
         state[134 + 2 * member:136 + 2 * member] = slot.to_bytes(2, 'little')
         state[146 + RECORD_SIZE * member:146 + RECORD_SIZE * (member + 1)] = record
-    put_file_data(image, 'WIZ0.DAT', state)
-    put_file_data(image, 'SCEN.DAT', scenario)
+    put_file_data(image, 'W680.DAT', state)
+    put_file_data(image, 'W68SCEN.DAT', scenario)
     return [record_name(scenario[record_offset(slot):record_offset(slot) + RECORD_SIZE])
             for slot in slots]
 
@@ -142,9 +150,10 @@ def main():
                            if path != session), key=lambda path: path.stat().st_mtime,
                           reverse=True)
         if previous:
-            carry_scenario_state(fresh, previous[0].read_bytes())
-            carry_party_choice(fresh, previous[0].read_bytes())
-            print(f'Carried SCEN.DAT from {previous[0].name}', file=sys.stderr)
+            saved = previous[0].read_bytes()
+            carry_scenario_state(fresh, saved)
+            carry_party_choice(fresh, saved)
+            print(f'Carried W68SCEN.DAT from {previous[0].name}', file=sys.stderr)
         temporary = session.with_suffix('.dsk.tmp')
         temporary.write_bytes(fresh)
         temporary.replace(session)

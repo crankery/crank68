@@ -262,4 +262,20 @@ code_copy_left: .word 0
 apple_window_y: .byte 0
 keyboard_dest: .word 0
 file_fcb: .space 320,0
+
+menu_message_start:
+        ldx #message_end-160
+        ldaa #21
+menu_message_skip:
+        cmpa menu_message_row
+        bcc menu_message_start_done
+        ldab #40
+menu_message_skip_byte:
+        inx
+        decb
+        bne menu_message_skip_byte
+        inca
+        bra menu_message_skip
+menu_message_start_done:
+        rts
 app_end:

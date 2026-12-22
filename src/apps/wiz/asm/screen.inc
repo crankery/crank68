@@ -160,6 +160,7 @@ ansi_combat_default:
 ansi_runner_screen:
         jmp graphics_runner_overlay
 ansi_stairs_screen:
+        jsr menu_message_reset
         jsr graphics_party_if_ready
         ldaa #9
         ldab #1

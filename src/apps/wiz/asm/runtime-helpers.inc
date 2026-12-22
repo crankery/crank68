@@ -163,6 +163,19 @@ ansi_encounter_title:
         ldx #encounter_pending_text
         jmp emit_text
 
+menu_message_column:
+        ldab screen_base+40
+        cmpb #'!'
+        bne menu_message_right
+        ldab screen_base+76       ; penultimate letter of MARKET
+        cmpb #'E'
+        bne menu_message_right
+        ldab #1
+        rts
+menu_message_right:
+        ldab #41
+        rts
+
         .org 0x7F52
 ansi_combat_screen:
         jmp graphics_combat_history

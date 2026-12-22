@@ -19,7 +19,7 @@ build/w68.bin: w68.s $(wildcard asm/*.inc) assets/splash.txt build/spell-transla
 	mkdir -p build
 	$(VASM) -maxerrors=0 -Fbin -L build/w68.lst -o $@ $<
 
-build/wiz-test.dsk: build/w68.bin $(wildcard W68/extracted/*.bin) W68/extracted/SCENARIO.DATA W68/extracted/SCENARIO.MESGS scripts/package.py $(wildcard $(GALLERY)/[0-9][0-9]-*.txt) $(GALLERY)
+build/wiz-test.dsk: build/w68.bin $(wildcard W68/extracted/*.bin) W68/extracted/WIZARDRY.CODE W68/extracted/SCENARIO.DATA W68/extracted/SCENARIO.MESGS scripts/package.py scripts/pack_message_text.py scripts/extract_display_text.py W68/wizdis.py $(wildcard $(GALLERY)/[0-9][0-9]-*.txt) $(GALLERY)
 	python3 scripts/package.py
 
 build/prompt-test: tests/prompt_test.cpp build/w68.bin

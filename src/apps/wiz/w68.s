@@ -38,7 +38,7 @@
         .include "asm/flex.inc"
         .include "asm/main-workspace.inc"
 
-; Fixed-address helpers and the native code appended to WIZ20.DAT.
+; Fixed-address helpers and the native code appended to W6820.DAT.
         .include "asm/party.inc"
         .include "asm/splash.inc"
         .include "asm/runtime-helpers.inc"

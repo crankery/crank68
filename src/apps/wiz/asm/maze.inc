@@ -30,12 +30,10 @@ graphics_delay_combat:
 graphics_delay_capture:
         jsr graphics_append_cursor
         ldaa input_context
+        suba #2
         cmpa #3
-        beq graphics_delay_redraw
-        cmpa #4
-        bne graphics_delay_done
-graphics_delay_redraw:
-        jsr graphics_render_log
+        bcc graphics_delay_done
+        jmp graphics_delay_live
 graphics_delay_done:
         jmp call_regular
 
@@ -67,6 +65,7 @@ native_size_done:
 
 ; Replace the maze before COMBAT_P01 and CINIT page in their data.
 encounter_prepare_segment:
+        jsr camp_message_enter
         ldaa call_sid
         cmpa #10
         bne encounter_load_segment

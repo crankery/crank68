@@ -39,18 +39,18 @@ markers = [line.decode('ascii') for line in serial.splitlines()
 if len(markers) != serial.count(b'[RESOURCE') or any(not line.endswith(']') for line in markers):
     raise SystemExit(f'{case}: malformed resource marker')
 source = (reference / 'resources.txt').read_text().splitlines()
-party_writes = [line for line in markers if line.startswith('[RESOURCE disk.write file=PARTY.DAT ')]
-if party_writes != ['[RESOURCE disk.write file=PARTY.DAT block=0000 bytes=0007]']:
+party_writes = [line for line in markers if line.startswith('[RESOURCE disk.write file=W68PARTY.DAT ')]
+if party_writes != ['[RESOURCE disk.write file=W68PARTY.DAT block=0000 bytes=0007]']:
     raise SystemExit(f'{case}: expected one saved party choice, got {party_writes}')
 def kind(line):
     return line.split()[1]
 target_kinds = Counter(map(kind, (line for line in markers if line not in party_writes)))
 source_kinds = Counter(map(kind, source))
-target_kinds.pop('asset.WIZ', None)
+target_kinds.pop('asset.W68', None)
 target_kinds.pop('graphics.HGR', None)
 if target_kinds != source_kinds:
     raise SystemExit(f'{case}: resource calls differ: {target_kinds} / {source_kinds}')
-if not any(line.startswith('[RESOURCE asset.WIZ segment=') for line in markers):
+if not any(line.startswith('[RESOURCE asset.W68 segment=') for line in markers):
     raise SystemExit(f'{case}: missing segment asset markers')
 if b'\x1b' in serial:
     raise SystemExit(f'{case}: unexpected terminal escape')

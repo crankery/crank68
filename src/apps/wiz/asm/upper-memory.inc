@@ -149,3 +149,21 @@ graphics_append_locate:
         pulb
         stab graphics_col
         jmp graphics_append_row
+
+; Use the space between the message log and $A000.
+        .org message_end
+graphics_delay_live:
+        tsta                    ; maze input, before combat asks for a key
+        bne graphics_delay_render
+        ldx sid
+        cpx #0x0c13             ; CUTIL_P19 only pauses to announce surprise
+        bne graphics_delay_continue
+        clr input_context
+        jsr ansi_render
+        ldaa #4                 ; round resolution, including live roster updates
+        staa input_context
+        bra graphics_delay_continue
+graphics_delay_render:
+        jsr graphics_render_log
+graphics_delay_continue:
+        jmp call_regular

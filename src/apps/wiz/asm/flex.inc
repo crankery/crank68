@@ -72,7 +72,7 @@ segment_sizes:
         .word 4740,3486,5736,5900,6334,5034,4952
 
 ; FMS sequential byte reads. All data remains on a private FLEX drive.
-clear_file_fcb:
+init_file_fcb:
         ldx #file_fcb
         ldab #0
 clear_fcb:
@@ -86,16 +86,20 @@ clear_fcb_tail:
         inx
         decb
         bne clear_fcb_tail
+        ldx #0x5736             ; W6
+        stx file_fcb+4
+        ldaa #'8'
+        staa file_fcb+6
+        ldx #0x4441             ; DA
+        stx file_fcb+12
+        ldaa #'T'
+        staa file_fcb+14
+        ldaa #1
+        staa file_fcb+3
         rts
 load_segment:
         jsr resource_asset_emit
-        jsr clear_file_fcb
-        ldaa #'W'
-        staa file_fcb+4
-        ldaa #'I'
-        staa file_fcb+5
-        ldaa #'Z'
-        staa file_fcb+6
+        jsr init_file_fcb
         ldaa call_sid
         cmpa #10
         bcs name_one_digit
@@ -117,14 +121,7 @@ name_one_digit:
         staa file_fcb+7
 name_done:
         ldaa #1
-        staa file_fcb+3
         staa file_fcb
-        ldaa #'D'
-        staa file_fcb+12
-        ldaa #'A'
-        staa file_fcb+13
-        ldaa #'T'
-        staa file_fcb+14
         ldx #file_fcb
         jsr fms
         bne load_error
@@ -304,14 +301,14 @@ scenario_read:
         bne scenario_bad_block
         cmpa #9
         bcc scenario_check_messages
-        adda #107               ; blocks 256 through 264 in SCEN.DAT
+        adda #107               ; blocks 256 through 264 in W68SCEN.DAT
         bra scenario_select
 scenario_check_low:
         cmpa #149
         bcc scenario_low_data
         cmpa #6
         bcc scenario_bad_block
-        incb                   ; DIR.DAT
+        incb                   ; W68DIR.DAT
         bra scenario_read_only
 scenario_low_data:
         suba #149               ; low byte of block - 149
@@ -334,9 +331,8 @@ scenario_bad_block:
         jmp scenario_error
 scenario_prepare:
         jsr resource_disk_emit
-        jsr clear_file_fcb
+        jsr init_file_fcb
         ldaa #1
-        staa file_fcb+3
         tst scenario_mode
         beq scenario_open_read
         ldaa #3
@@ -347,40 +343,34 @@ scenario_open_read:
         deca
         bne scenario_name_messages
         ldx #0x4449             ; DI
-        stx file_fcb+4
+        stx file_fcb+7
         ldaa #'R'
-        staa file_fcb+6
-        bra scenario_name_extension
+        staa file_fcb+9
+        bra scenario_open
 scenario_name_messages:
         ldx #0x4d45             ; ME
-        stx file_fcb+4
+        stx file_fcb+7
         ldx #0x5347             ; SG
-        stx file_fcb+6
+        stx file_fcb+9
         ldaa #'S'
-        staa file_fcb+8
-        bra scenario_name_extension
+        staa file_fcb+11
+        bra scenario_open
 scenario_name_data:
         tst party_file
         beq scenario_name_scenario
         ldx #0x5041             ; PA
-        stx file_fcb+4
+        stx file_fcb+7
         ldx #0x5254             ; RT
-        stx file_fcb+6
+        stx file_fcb+9
         ldaa #'Y'
-        staa file_fcb+8
-        bra scenario_name_extension
+        staa file_fcb+11
+        bra scenario_open
 scenario_name_scenario:
         ldx #0x5343             ; SC
-        stx file_fcb+4
+        stx file_fcb+7
         ldx #0x454e             ; EN
-        stx file_fcb+6
-scenario_name_extension:
-        ldaa #'D'
-        staa file_fcb+12
-        ldaa #'A'
-        staa file_fcb+13
-        ldaa #'T'
-        staa file_fcb+14
+        stx file_fcb+9
+scenario_open:
         ldx #file_fcb
         jsr fms
         beq scenario_opened

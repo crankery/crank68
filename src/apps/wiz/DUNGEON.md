@@ -32,9 +32,9 @@ identifiable in the serial stream without scrolling the game view.
 
 Every observed graphics primitive (`WIZARDRY_P26`, `P27`, `P32`) and device
 call (`P30`, `P31`) emits a marker with its call site and hexadecimal argument
-words. FLEX scenario reads and writes identify `SCEN.DAT`, the absolute
-scenario block, and the byte count. Directory reads use `DIR.DAT` for the
-Apple Pascal volume directory. Overlay loads identify the `WIZ` segment.
+words. FLEX scenario reads and writes identify `W68SCEN.DAT`, the absolute
+scenario block, and the byte count. Directory reads use `W68DIR.DAT` for the
+Apple Pascal volume directory. Overlay loads identify the `W68` segment.
 The first wait emits 289 resource markers: 278 graphics, device, and disk
 calls matching the probe, plus 11 segment loads. No terminal escape codes are
 used. Strings are rendered through the text screen without separate markers.

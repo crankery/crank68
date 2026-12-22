@@ -1,5 +1,6 @@
 """Exercise the cheat party through real FLEX and the door encounter."""
 import csv
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -12,14 +13,16 @@ from maze_view import map_cells, render_cells
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from cheat_party import PARTY, RECORD_SIZE, change_party, record_offset
+from package import make_drive
 from pack_spell_translations import picker_translation
-from session import SECTOR, file_data, file_sectors, prepare_party, put_file_data
+from session import (DRIVE_BYTES, SECTOR, carry_party_choice, carry_scenario_state,
+                     file_data, file_sectors, prepare_party, put_file_data)
 
 original = (ROOT / 'build/wiz-test.dsk').read_bytes()
 gallery = [path.read_bytes().splitlines()
            for path in sorted((ROOT / 'assets/W68-Gallery').glob('[0-9][0-9]-*.txt'))]
 assert len(gallery) == 28
-assert file_data(original, 'ART.DAT') == b''.join(
+assert file_data(original, 'W68ART.DAT') == b''.join(
     b''.join(rows).ljust(SECTOR - 4, b' ') for rows in gallery)
 
 
@@ -35,7 +38,7 @@ party_disk, assigned = change_party(original)
 assert [name for name, _ in assigned] == [character.name for character in PARTY]
 assert change_party(party_disk)[0] == party_disk
 
-sectors = file_sectors(original, 'SCEN.DAT')
+sectors = file_sectors(original, 'W68SCEN.DAT')
 before = b''.join(original[offset + 4:offset + SECTOR] for offset in sectors)
 after = b''.join(party_disk[offset + 4:offset + SECTOR] for offset in sectors)
 allowed = {byte for slot in range(6)
@@ -55,12 +58,24 @@ for slot, status in enumerate((4, 5, 7, 6, 2, 0)):
     injured_roster[offset + 0xC8:offset + 0xCA] = b'\x03\x00'
     healthy_roster[offset + 0x20] = int(slot in selected)
 selection = bytes((len(selected), *selected, 255, 255, 255))
-put_file_data(injured_disk, 'SCEN.DAT', injured_roster)
-put_file_data(injured_disk, 'PARTY.DAT', selection)
+with TemporaryDirectory(dir=ROOT / 'build') as temporary:
+    for files in ([('SCEN.DAT', injured_roster)],
+                  [('SCEN.DAT', injured_roster), ('PARTY.DAT', selection)]):
+        old_drive, _, _ = make_drive(Path(temporary), 1, files)
+        older_session = original[:DRIVE_BYTES] + old_drive
+        migrated = bytearray(original)
+        carry_scenario_state(migrated, older_session)
+        carry_party_choice(migrated, older_session)
+        assert file_data(migrated, 'W68SCEN.DAT') == injured_roster
+        expected = selection if len(files) == 2 else file_data(original, 'W68PARTY.DAT')[:7]
+        assert file_data(migrated, 'W68PARTY.DAT')[:7] == expected
+
+put_file_data(injured_disk, 'W68SCEN.DAT', injured_roster)
+put_file_data(injured_disk, 'W68PARTY.DAT', selection)
 assert prepare_party(injured_disk, original, recover=True) == ['SHADE', 'BRONN', 'DAVE']
-assert file_data(injured_disk, 'PARTY.DAT')[:7] == selection
-assert file_data(injured_disk, 'SCEN.DAT') == healthy_roster
-startup = file_data(injured_disk, 'WIZ0.DAT')
+assert file_data(injured_disk, 'W68PARTY.DAT')[:7] == selection
+assert file_data(injured_disk, 'W68SCEN.DAT') == healthy_roster
+startup = file_data(injured_disk, 'W680.DAT')
 for member, slot in enumerate(selected):
     start = record_offset(slot)
     assert startup[146 + RECORD_SIZE * member:146 + RECORD_SIZE * (member + 1)] == (
@@ -87,19 +102,19 @@ for character in PARTY:
     if character.name.encode() not in screen:
         raise SystemExit(f'Missing {character.name} in Tavern party')
 saved = (ROOT / 'build/explore-disk.dsk').read_bytes()
-if file_data(saved, 'PARTY.DAT')[:7] != bytes((6, 0, 1, 2, 3, 4, 5)):
+if file_data(saved, 'W68PARTY.DAT')[:7] != bytes((6, 0, 1, 2, 3, 4, 5)):
     raise SystemExit('Tavern did not save the ordered party')
 
 subprocess.run([str(ROOT / 'build/prompt-test'), 'explore', keys + 'R6', str(disk)],
                cwd=ROOT, check=True, capture_output=True)
 removed = (ROOT / 'build/explore-disk.dsk').read_bytes()
-if file_data(removed, 'PARTY.DAT')[:6] != bytes((5, 0, 1, 2, 3, 4)):
+if file_data(removed, 'W68PARTY.DAT')[:6] != bytes((5, 0, 1, 2, 3, 4)):
     raise SystemExit('Removing a Tavern member did not update the saved party')
 
 subprocess.run([str(ROOT / 'build/prompt-test'), 'explore-ansi', keys + '~EMR612345',
                 str(disk)], cwd=ROOT, check=True, capture_output=True)
 reordered = (ROOT / 'build/explore-ansi-disk.dsk').read_bytes()
-if file_data(reordered, 'PARTY.DAT')[:7] != bytes((6, 5, 0, 1, 2, 3, 4)):
+if file_data(reordered, 'W68PARTY.DAT')[:7] != bytes((6, 5, 0, 1, 2, 3, 4)):
     raise SystemExit('Camp reorder did not update the saved party')
 
 for label, route in (
@@ -148,6 +163,25 @@ def play_ansi(sequence, image=disk):
                    cwd=ROOT, check=True, capture_output=True)
     return (ROOT / 'build/explore-ansi-output.bin').read_bytes()
 
+
+with TemporaryDirectory(dir=ROOT / 'build') as temporary:
+    surprise_disk = Path(temporary) / 'surprise.dsk'
+    surprise_party = bytearray(party_disk)
+    prepare_party(surprise_party, original)
+    surprise_disk.write_bytes(surprise_party)
+    surprise_route = 'EMLN' + 'W' * 8 + 'R' + 'W' * 3 + 'R'
+    subprocess.run([str(ROOT / 'build/prompt-test'), 'explore-ansi', surprise_route,
+                    str(surprise_disk)], cwd=ROOT, capture_output=True, check=True,
+                   env={**os.environ, 'W68_TEST_SEED': '0xbd636e9'})
+    serial = (ROOT / 'build/explore-ansi-output.bin').read_bytes()
+    setup, surprise, command = serial.rsplit(b'\x1b[2J', 3)[1:]
+    if (b'AN ENCOUNTER!' not in setup or b'\x1b[9;1HCOMBAT' not in surprise or
+            surprise.count(b'\x1b[13;1H') < 3 or b'F)IGHT' in surprise or
+            not 0 <= surprise.find(b'the monsters surprised you!') <
+            surprise.find(b'and misses!') < surprise.find(b'2 damage') or
+            b'\x1b[4;27H' not in surprise or b'F)IGHT' not in command):
+        raise SystemExit('Surprise attacks and HP updates should appear before the first combat command')
+
 spell = fight + 'FS'
 serial = play_ansi(spell + '9~2~2')
 picker, target, next_actor = serial.split(b'\x1b[2J')[-3:]
@@ -164,11 +198,11 @@ if b'1) KALKI - Blessings' not in picker or b'\x1b[22;1HSHADE' not in actor:
     raise SystemExit('Choosing the translated KALKI option did not advance combat')
 
 full_book = bytearray(party_disk)
-scenario = bytearray(file_data(full_book, 'SCEN.DAT'))
+scenario = bytearray(file_data(full_book, 'W68SCEN.DAT'))
 mira = record_offset(dict(assigned)['MIRA'] - 1)
 scenario[mira + 0x8a:mira + 0x91] = b'\xff' * 7
 scenario[mira + 0x92:mira + 0xae] = b'\x01\x00' * 14
-put_file_data(full_book, 'SCEN.DAT', scenario)
+put_file_data(full_book, 'W68SCEN.DAT', scenario)
 with TemporaryDirectory(dir=ROOT / 'build') as temporary:
     image = Path(temporary) / 'spell-book.dsk'
     image.write_bytes(full_book)
@@ -193,11 +227,11 @@ for label in (b'DIAL - Heal+', b'BADIAL - Hurt+', b'DIALMA - Heal++',
         raise SystemExit(f'Spell picker omitted the compact label {label!r}')
 
 spent = bytearray(party_disk)
-scenario = bytearray(file_data(spent, 'SCEN.DAT'))
+scenario = bytearray(file_data(spent, 'W68SCEN.DAT'))
 mira_slot = dict(assigned)['MIRA'] - 1
 offset = record_offset(mira_slot) + 0xa0
 scenario[offset:offset + 2] = b'\x00\x00'
-put_file_data(spent, 'SCEN.DAT', scenario)
+put_file_data(spent, 'W68SCEN.DAT', scenario)
 disk.write_bytes(spent)
 try:
     serial = play_ansi(spell + '^')
@@ -219,16 +253,16 @@ if (b'L)EAVE THE GAME' not in edge or b'\x1b[1;41H' in edge or location(edge) is
         b'\x1b[?25h' not in flex or not flex.endswith(b'+++') or b'W68: stopped' in leave):
     raise SystemExit('Edge of Town retained dungeon graphics or did not return cleanly to FLEX')
 exited_disk = (ROOT / 'build/explore-ansi-disk.dsk').read_bytes()
-if file_data(exited_disk, 'PARTY.DAT')[:7] != bytes((6, 0, 1, 2, 3, 4, 5)):
+if file_data(exited_disk, 'W68PARTY.DAT')[:7] != bytes((6, 0, 1, 2, 3, 4, 5)):
     raise SystemExit('Leaving the game lost the selected party')
 
 inn = bytearray(party_disk)
-scenario = bytearray(file_data(inn, 'SCEN.DAT'))
+scenario = bytearray(file_data(inn, 'W68SCEN.DAT'))
 dave = record_offset(dict(assigned)['DAVE'] - 1)
 hp, poison = 0x86, 0xc8
 scenario[dave + hp:dave + hp + 2] = b'\x0a\x00'
 scenario[dave + poison:dave + poison + 2] = b'\x01\x00'
-put_file_data(inn, 'SCEN.DAT', scenario)
+put_file_data(inn, 'W68SCEN.DAT', scenario)
 prepare_party(inn, original)
 with TemporaryDirectory(dir=ROOT / 'build') as temporary:
     image = Path(temporary) / 'inn.dsk'
@@ -236,10 +270,10 @@ with TemporaryDirectory(dir=ROOT / 'build') as temporary:
     wrong_patient = play_ansi('C3~', image).rsplit(b'\x1b[2J', 1)[1]
     party_patient = play_ansi('CSHADE~', image).rsplit(b'\x1b[2J', 1)[1]
     next_key = play_ansi('CSHADE~~', image).rsplit(b'\x1b[2J', 1)[1]
-    if (b'** WHO? **' not in wrong_patient or
-            b'** SHADE IS NOT HERE **' not in party_patient or
+    if (b'** who? **' not in wrong_patient or
+            b'** SHADE is not here **' not in party_patient or
             b'WHO ARE YOU HELPING ? >' not in party_patient or
-            b'MARKET' not in next_key or b'SHADE IS NOT HERE' not in next_key or
+            b'MARKET' not in next_key or b'SHADE is not here' not in next_key or
             b'WHO ARE YOU HELPING ? >' in next_key):
         raise SystemExit('The Temple prompt should close on return to the Castle while its notice stays in the log')
     serial = play_ansi('A1B~', image)
@@ -273,13 +307,13 @@ serial = (ROOT / 'build/explore-ansi-output.bin').read_bytes()
 redraw = serial.rsplit(b'\x1b[2J', 1)[1]
 if ('after 304447 guest steps' not in result.stdout or
         b'\x1b[22;1HDAVE' not in redraw or
-        b'AND HITS' not in redraw or b'DAMAGE!' not in redraw or
+        b'and hits' not in redraw or b'damage!' not in redraw or
         b'Resolving combat round...' not in serial):
     raise SystemExit('Return did not show the round result and reach DAVE again')
 
 live_log = serial.split(b'Resolving combat round...', 1)[1].split(b'\x1b[2J', 1)[0]
 if (live_log.count(b'\x1b[13;1H') < 2 or
-        b'AND MISSES!' not in live_log or b'DAMAGE!' not in live_log):
+        b'and misses!' not in live_log or b'damage!' not in live_log):
     raise SystemExit('Recent Actions did not scroll during the round')
 
 third_round = choices + '~FFFPPP~FFFPPP~'
@@ -296,7 +330,7 @@ if (len(confirmations) != 3 or
 if ('after 543896 guest steps' not in result.stdout or
         'caller 19:8' not in result.stdout or
         b'ENCOUNTER / REWARDS' not in redraw or
-        b'EACH SURVIVOR GETS 191' not in redraw or
+        b'each survivor gets 191' not in redraw or
         b'\x1b[10;1H            A CHEST! YOU MAY:' not in redraw or
         not shows_portrait(redraw, 18)):
     raise SystemExit('Third combat round did not show experience and chest choices')
@@ -304,11 +338,11 @@ if ('after 543896 guest steps' not in result.stdout or
 subprocess.run([str(ROOT / 'build/prompt-test'), 'explore', third_round, str(disk)],
                cwd=ROOT, check=True, capture_output=True)
 plain = (ROOT / 'build/explore-output.bin').read_bytes()
-if b'[RESOURCE disk.read file=SCEN.DAT block=0107 ' not in plain:
+if b'[RESOURCE disk.read file=W68SCEN.DAT block=0107 ' not in plain:
     raise SystemExit('Combat reward did not report the high scenario block in plain mode')
 
 second_round = serial.split(b'Resolving combat round...')[2].split(b'\x1b[2J', 1)[0]
-kill_redraw = second_round.partition(b'DAVE KILLS ONE!')[2].split(b'\x1b[13;1H', 1)[0]
+kill_redraw = second_round.partition(b'DAVE kills one!')[2].split(b'\x1b[13;1H', 1)[0]
 if b'\x1b[1;56H2' not in kill_redraw:
     raise SystemExit('Enemy count did not drop from three to two with the kill message')
 
@@ -316,50 +350,58 @@ result = subprocess.run([str(ROOT / 'build/prompt-test'), 'explore-ansi', third_
                          str(disk)], cwd=ROOT, check=True, capture_output=True, text=True)
 redraw = (ROOT / 'build/explore-ansi-output.bin').read_bytes().rsplit(b'\x1b[2J', 1)[1]
 if ('caller 20:14' not in result.stdout or
-        b'EACH SURVIVOR GETS 191' not in redraw or
-        b'EACH SHARE IS WORTH 6 GP!' not in redraw or
+        b'each survivor gets 191' not in redraw or
+        b'each share is worth 6 GP!' not in redraw or
         b'\x1b[1;1H1 DAVE' not in redraw or b'\x1b[6;1H6 SAGE' not in redraw or
         b'\x1b[25;1H?) Help' not in redraw):
     raise SystemExit('Opening the chest did not show the party, XP, and gold at the maze prompt')
 maze = re.findall(rb'\x1b\[\d+;41H([ -~]{40})', redraw)
-expect = render_cells(map_cells(file_data(original, 'SCEN.DAT'), 3, 3, 1, 2))
+expect = render_cells(map_cells(file_data(original, 'W68SCEN.DAT'), 3, 3, 1, 2))
 if maze != [row.encode() for row in expect]:
     raise SystemExit('First maze frame after the chest still contains combat graphics')
 
-camp_after_combat, inspected = play_ansi(third_round + 'O4C3').rsplit(b'\x1b[2J', 2)[1:]
+camp_result = play_ansi(third_round + 'O4C3S2~LLC').rsplit(b'\x1b[2J', 8)[1:]
+camp_after_combat, inspected, picker, _, cast, camp_menu, maze_again, next_camp = camp_result
 if (b'MIRA GNOME G-PRIEST' not in inspected or
         b'\x1b[20;1H        R)EAD SPELL BOOKS, CAST S)PELLS,' not in inspected or
         any(b'K)ICK     I)NSPECT' in frame for frame in (camp_after_combat, inspected))):
     raise SystemExit('The maze hints carried over from combat and obscured the camp menus')
+reward = b'each share is worth 6 GP!'
+if (b'CAMP SPELLS FOR MIRA' not in picker or
+        any(reward in frame for frame in (camp_after_combat, inspected, cast, camp_menu, next_camp)) or
+        any(b'\x1b[24;41H** done! **' not in frame for frame in (cast, camp_menu)) or
+        reward not in maze_again or b'?) Help' not in maze_again or
+        b'CAMP' not in next_camp or b'** done! **' in next_camp):
+    raise SystemExit('Camp should show its own notices for the current visit and preserve the maze log')
 
 item_disk = bytearray(party_disk)
-scenario = bytearray(file_data(item_disk, 'SCEN.DAT'))
+scenario = bytearray(file_data(item_disk, 'W68SCEN.DAT'))
 # Treasure record 10 is the fifth 168-byte record at Apple block 62.
 # Guarantee its existing equipment entry while keeping the gold roll.
 item_chance = 62 * 512 + 4 * 168 + 24
 assert scenario[item_chance:item_chance + 2] == b'\x0a\x00'
 scenario[item_chance:item_chance + 2] = b'\x64\x00'
-put_file_data(item_disk, 'SCEN.DAT', scenario)
+put_file_data(item_disk, 'W68SCEN.DAT', scenario)
 with TemporaryDirectory(dir=ROOT / 'build') as temporary:
     image = Path(temporary) / 'item-chest.dsk'
     image.write_bytes(item_disk)
     item_serial = play_ansi(third_round + 'O4', image)
 live_reward, final_reward = item_serial.rsplit(b'\x1b[2J', 2)[1:]
-item_notice = b'LYRA FOUND - KNOBBED STICK'
+item_notice = b'LYRA found - KNOBBED STICK'
 party = (ROOT / 'build/explore-ansi-globals.bin').read_bytes()
 lyra = 146 + 4 * RECORD_SIZE
 if (item_notice not in live_reward or final_reward.count(item_notice) != 1 or
-        not 0 <= final_reward.find(b'EACH SURVIVOR GETS 191') <
-        final_reward.find(item_notice) < final_reward.find(b'EACH SHARE IS WORTH 6 GP!') or
+        not 0 <= final_reward.find(b'each survivor gets 191') <
+        final_reward.find(item_notice) < final_reward.find(b'each share is worth 6 GP!') or
         party[lyra + 58:lyra + 60] != b'\x03\x00' or
         party[lyra + 82:lyra + 84] != b'\x03\x00'):
     raise SystemExit('The chest item should be announced, added to Lyra’s inventory and listed once on return')
 
 for command, messages in (
-    ('I4I4', (b'TRAPLESS CHEST', b'YOU ALREADY LOOKED!')),
+    ('I4I4', (b'trapless chest', b'you already looked!')),
     ('C3', (b'CALFO unavailable for that character.',)),
     ('D4', (b'ENCOUNTER / REWARDS', b'WHAT TRAP >')),
-    ('D4POISON NEEDLE~', (b'THE CHEST WAS NOT TRAPPED', b'EACH SHARE IS WORTH 6 GP!')),
+    ('D4POISON NEEDLE~', (b'the chest was not trapped', b'each share is worth 6 GP!')),
 ):
     redraw = play_ansi(third_round + command).rsplit(b'\x1b[2J', 1)[1]
     if any(message not in redraw for message in messages):
@@ -372,23 +414,33 @@ for typed in ('POISON NEEDLE', 'POISON NEEDLE@'):
         raise SystemExit('The trap prompt should show exactly the typed characters')
 
 calfo_disk = bytearray(party_disk)
-scenario = bytearray(file_data(calfo_disk, 'SCEN.DAT'))
+scenario = bytearray(file_data(calfo_disk, 'W68SCEN.DAT'))
 priest = record_offset(mira_slot)
 scenario[priest + 0x8d] |= 0x10  # CALFO is spell 28
 scenario[priest + 0xa2:priest + 0xa4] = b'\x01\x00'
-put_file_data(calfo_disk, 'SCEN.DAT', scenario)
+put_file_data(calfo_disk, 'W68SCEN.DAT', scenario)
 with TemporaryDirectory(dir=ROOT / 'build') as temporary:
     image = Path(temporary) / 'calfo.dsk'
     image.write_bytes(calfo_disk)
     redraw = play_ansi(third_round + 'C3', image).rsplit(b'\x1b[2J', 1)[1]
-if b'TRAPLESS CHEST' not in redraw:
+if b'trapless chest' not in redraw:
     raise SystemExit('CALFO did not leave its trap reading in the chest message area')
 
 inspecting, opened, moved, cleared = play_ansi(third_round + 'O4W~').rsplit(b'\x1b[2J', 4)[1:]
 if (b'WHO (#) WILL OPEN?' not in inspecting or b'WHO (#) WILL OPEN?' in opened or
-        any(frame.count(b'EACH SHARE IS WORTH 6 GP!') != 1 for frame in (opened, moved)) or
-        b'EACH SHARE IS WORTH 6 GP!' in cleared or location(moved) != location(cleared)):
+        any(frame.count(b'each share is worth 6 GP!') != 1 for frame in (opened, moved)) or
+        b'each share is worth 6 GP!' in cleared or location(moved) != location(cleared)):
     raise SystemExit('Only the chest prompt should disappear until Return clears the message stream')
+
+back_to_castle = 'RRKWWWWLWWWLWWWWWWWWY'
+castle = play_ansi(third_round + 'O4' + back_to_castle).rsplit(b'\x1b[2J', 1)[1]
+if (b'! CASTLE                        MARKET !' not in castle or
+        b'YOU MAY GO TO:' not in castle or not shows_portrait(castle, 23) or
+        any(line in castle for line in (b'for killing the monsters',
+                                        b'experience points', b'each share is worth')) or
+        re.search(rb'\x1b\[(?:21|22|23|24);41H', castle) or
+        b'\x1b[25;41HKey Y' not in castle):
+    raise SystemExit('The Castle Market should open without the dungeon combat or loot messages')
 
 training = keys + '~ET*ROSTER~L~'
 subprocess.run([str(ROOT / 'build/prompt-test'), 'explore-ansi', training, str(disk)],
@@ -397,7 +449,7 @@ globals_after = (ROOT / 'build/explore-ansi-globals.bin').read_bytes()
 if globals_after[4] != 6:
     raise SystemExit('Training Grounds cleared the active party')
 saved = (ROOT / 'build/explore-ansi-disk.dsk').read_bytes()
-if file_data(saved, 'PARTY.DAT')[:7] != bytes((6, 0, 1, 2, 3, 4, 5)):
+if file_data(saved, 'W68PARTY.DAT')[:7] != bytes((6, 0, 1, 2, 3, 4, 5)):
     raise SystemExit('Training Grounds cleared the saved party')
 restart = bytearray(saved)
 assert [character.name for character in PARTY] == prepare_party(restart, original)
@@ -418,10 +470,10 @@ if 'caller 20:14' not in result.stdout or (ROOT / 'build/explore-ansi-globals.bi
 
 parry_round = 'EMLN' + 'W' * 8 + 'R' + 'W' * 3 + 'R' + 'W' * 4 + 'KPPPPPP~'
 injured = bytearray(restart)
-scenario = bytearray(file_data(injured, 'SCEN.DAT'))
+scenario = bytearray(file_data(injured, 'W68SCEN.DAT'))
 mira_hp = record_offset(dict(assigned)['MIRA'] - 1) + hp
 scenario[mira_hp:mira_hp + 2] = b'\x01\x00'
-put_file_data(injured, 'SCEN.DAT', scenario)
+put_file_data(injured, 'W68SCEN.DAT', scenario)
 prepare_party(injured, original)
 with TemporaryDirectory(dir=ROOT / 'build') as temporary:
     injured_image = Path(temporary) / 'injured.dsk'
@@ -437,7 +489,7 @@ with TemporaryDirectory(dir=ROOT / 'build') as temporary:
                 any(f'\x1b[{row};1H'.encode() + b' ' * 40 not in processing
                     for row in (22, 23, 25))):
             raise SystemExit('Combat confirmation remained visible during round resolution')
-        if stats != [(b'4', expected)] or b'5 DAMAGE' not in live:
+        if stats != [(b'4', expected)] or b'5 damage' not in live:
             raise SystemExit(f'Combat did not update only MIRA’s changed stats during the round: {stats}')
 
 for keys, portrait_id, name in (
@@ -460,7 +512,7 @@ if b'\x1b[6;53H' in redraw:
     raise SystemExit('Camp art remained after leaving camp')
 
 roster_disk = bytearray(party_disk)
-scenario = bytearray(file_data(roster_disk, 'SCEN.DAT'))
+scenario = bytearray(file_data(roster_disk, 'W68SCEN.DAT'))
 slots = dict(assigned)
 bronn = record_offset(slots['BRONN'] - 1)
 scenario[bronn:bronn + 16] = b'\x0fBRONN IRONHEART'
@@ -469,7 +521,7 @@ mira = record_offset(slots['MIRA'] - 1)
 scenario[mira + 0x28:mira + 0x2a] = b'\x05\x00'
 shade = record_offset(slots['SHADE'] - 1)
 scenario[shade + 0xc8:shade + 0xca] = b'\x01\x00'
-put_file_data(roster_disk, 'SCEN.DAT', scenario)
+put_file_data(roster_disk, 'W68SCEN.DAT', scenario)
 prepare_party(roster_disk, original)
 with TemporaryDirectory(dir=ROOT / 'build') as temporary:
     image = Path(temporary) / 'roster.dsk'
@@ -496,11 +548,11 @@ if (b'CAMP SPELLS FOR MIRA' not in cast or b'1) DIOS - Heal' not in cast or
         priest_counts != [b'4', b'3', b'2'] or
         b'Choose a number from the list.' not in cast or
         b'CAST S)PELLS' not in camp_menu or
-        b'\x1b[23;41H** DONE! **' not in camp_menu or
-        b'\x1b[24;41H** DONE! **' not in camp_menu):
+        b'\x1b[23;41H** done! **' not in camp_menu or
+        b'\x1b[24;41H** done! **' not in camp_menu):
     raise SystemExit('Camp should list applicable spells and keep consecutive results below the portrait')
 cancelled = play_ansi('EMLNC3S^', restart_disk).rsplit(b'\x1b[2J', 1)[1]
-if b'CAST S)PELLS' not in cancelled or b'WHAT?' in cancelled or b'DONE!' in cancelled:
+if b'CAST S)PELLS' not in cancelled or b'what?' in cancelled or b'done!' in cancelled:
     raise SystemExit('Cancelling a camp spell should return to inspection without casting')
 mage_picker = play_ansi('EMLNC5S', restart_disk).rsplit(b'\x1b[2J', 1)[1]
 if b'CAMP SPELLS FOR LYRA' not in mage_picker or b'1) DUMAPIC - Clarity' not in mage_picker:
@@ -508,8 +560,8 @@ if b'CAMP SPELLS FOR LYRA' not in mage_picker or b'1) DUMAPIC - Clarity' not in 
 dark_route = 'EMLN' + 'W' * 8 + 'R' + 'W' * 8 + 'KL' + 'W' * 5
 serial = play_ansi(dark_route, restart_disk)
 sign, redraw = serial.rsplit(b'\x1b[2J', 2)[1:]
-if (location(sign) != (9, 12, 1, 0) or b'CORRIDOR OUT OF LIMITS' not in sign or
-        b'TURN BACK!' not in sign or b'TURN BACK!' not in redraw or
+if (location(sign) != (9, 12, 1, 0) or b'corridor out of limits' not in sign or
+        b'turn back!' not in sign or b'turn back!' not in redraw or
         location(redraw) != (9, 13, 1, 0) or b'\x1b[25;1H?) Help' not in redraw):
     raise SystemExit('The dungeon sign should stay in the stream after moving on')
 dark_rows = re.findall(rb'\x1b\[\d+;41H([ -~]{40})', redraw)
@@ -523,7 +575,7 @@ if location(redraw) != (9, 12, 1, 2) or b'DARK' in redraw or not any(row.strip()
     raise SystemExit('Leaving darkness did not restore the maze view')
 
 light_disk = bytearray(party_disk)
-light_scenario = bytearray(file_data(light_disk, 'SCEN.DAT'))
+light_scenario = bytearray(file_data(light_disk, 'W68SCEN.DAT'))
 priest = record_offset(mira_slot)
 light_scenario[priest + 0x8d] |= 0x80  # LOMILWA, priest spell level 3
 light_scenario[priest + 0xa4:priest + 0xa6] = b'\x01\x00'
@@ -533,7 +585,7 @@ light_scenario[priest + 0xa6:priest + 0xa8] = b'\x01\x00'
 wall = 6 * 512 + 3 * 120 + 6 // 4
 shift = (6 % 4) * 2
 light_scenario[wall] = (light_scenario[wall] & ~(3 << shift)) | (2 << shift)
-put_file_data(light_disk, 'SCEN.DAT', light_scenario)
+put_file_data(light_disk, 'W68SCEN.DAT', light_scenario)
 prepare_party(light_disk, original)
 with TemporaryDirectory(dir=ROOT / 'build') as temporary:
     image = Path(temporary) / 'light.dsk'
@@ -568,23 +620,23 @@ if (footer_text + b'  LIGHT\x1b' not in perspective or
 print('PASS light and protection indicators follow the active spell effects')
 
 stairs_route = 'EMLN' + 'W' * 8 + 'R' + 'W' * 8 + 'KLWWL' + 'W' * 9
-demons_route = stairs_route + 'YNWRWWWWLWWWRK~'
-notice, fled, restored = play_ansi(demons_route + '?W', restart_disk).rsplit(b'\x1b[2J', 3)[1:]
-demon_lines = (b'AS THE PARTY ENTERS THIS ROOM, A',
-               b'SILVERY FOG DESCENDS FROM THE CEILING.',
-               b'SUDDENLY, IMAGES OF TERRIBLE DEMONS',
-               b'SEEM TO FORM ALL AROUND THEM.  THE',
-               b'PARTY MEMBERS FLEE THE ROOM IN TERROR.')
-if (b'Press Return to continue' not in notice or
-        any(line not in notice for line in demon_lines[:-1]) or
+demons_route = stairs_route + 'YNWRWWWWLWWWRK'
+fled, restored = play_ansi(demons_route + '?W', restart_disk).rsplit(b'\x1b[2J', 2)[1:]
+demon_lines = (b'as the party enters this room, a',
+               b'silvery fog descends from the ceiling.',
+               b'suddenly, images of terrible demons',
+               b'seem to form all around them.  the',
+               b'party members flee the room in terror.')
+if (b'Press Return to continue' in fled or
+        b'\x1b[25;1H?) Help' not in fled or
         b'\x1b[25;1H?) Help' not in restored or
         any(line not in fled or line not in restored for line in demon_lines) or
         b'\x1b[13;1H' not in restored or b'\x1b[24;1H' not in restored or
         location(fled) != location(restored)):
-    raise SystemExit('The level 2 demon room lost part of its paged message')
+    raise SystemExit('The level 2 demon room should show its whole message without an intermediate wait')
 
 down, up, back = play_ansi(stairs_route + 'YY', restart_disk).rsplit(b'\x1b[2J', 3)[1:]
-level_two_view = render_cells(map_cells(file_data(original, 'SCEN.DAT'), 12, 7, 2, 3))
+level_two_view = render_cells(map_cells(file_data(original, 'W68SCEN.DAT'), 12, 7, 2, 3))
 if (b'STAIRS GOING DOWN' not in down or location(down) != (0, 10, 1, 3) or
         b'STAIRS GOING UP' not in up or location(up) != (12, 7, 2, 3) or
         re.findall(rb'\x1b\[\d+;41H([ -~]{40})', up) !=
@@ -594,12 +646,12 @@ if (b'STAIRS GOING DOWN' not in down or location(down) != (0, 10, 1, 3) or
     raise SystemExit('The E0 N10 stairs did not take the saved party down and back up')
 
 corner_disk = bytearray(party_disk)
-scenario = bytearray(file_data(corner_disk, 'SCEN.DAT'))
+scenario = bytearray(file_data(corner_disk, 'W68SCEN.DAT'))
 # Open the north edge of E6 N10 for a shorter route to the test cell.
 # Leave the wall geometry at E6 N11 untouched.
 wall = 6 * 512 + 3 * 120 + 6 * 6 + 10 // 4
 scenario[wall] &= ~(3 << (2 * (10 % 4)))
-put_file_data(corner_disk, 'SCEN.DAT', scenario)
+put_file_data(corner_disk, 'W68SCEN.DAT', scenario)
 prepare_party(corner_disk, original)
 with TemporaryDirectory(dir=ROOT / 'build') as temporary:
     image = Path(temporary) / 'corner.dsk'

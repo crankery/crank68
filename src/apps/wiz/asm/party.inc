@@ -114,10 +114,9 @@ party_save:
         staa party_file
         staa scenario_mode
         clr scenario_file
-        clr scenario_skip
-        clr scenario_skip+1
-        clr scenario_block
-        clr scenario_block+1
+        ldx #0
+        stx scenario_skip
+        stx scenario_block
         ldx #party_buffer
         stx load_dest
         ldx #7
@@ -128,7 +127,7 @@ party_save:
         jsr party_mark_saved
 party_save_done:
         rts
-resource_party_disk_write: .ascii "\r\n[RESOURCE disk.write file=PARTY.DAT block="
+resource_party_disk_write: .ascii "\r\n[RESOURCE disk.write file=W68PARTY.DAT block="
         .byte 4
 party_buffer: .space 7,0
 party_saved: .space 7,0

@@ -244,9 +244,6 @@ graphics_log_save:
         ldaa input_context
         cmpa #4
         bne graphics_log_done
-        ldaa last_key
-        cmpa #13
-        bne graphics_log_done
         jsr graphics_render_log
         jsr graphics_update_party
         jsr graphics_update_enemies
@@ -511,6 +508,7 @@ graphics_reward_rows:
         jmp rewards_render
 
 graphics_runner_overlay:
+        jsr menu_message_reset
         jsr maze_roster
         jsr graphics_render_log
         jmp ansi_screen_done

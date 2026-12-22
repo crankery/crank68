@@ -72,7 +72,8 @@ its saved order at the Castle after a restart.
 
 `make run` and `make run-tcp` use a persistent session image in `build/`.
 When the build changes, a new session image carries forward the latest roster
-and party selection. Each `make run-tcp` launch recovers saved roster characters
+and party selection, including saves from before the drive 1 files gained the
+`W68` prefix. Each `make run-tcp` launch recovers saved roster characters
 to town, clears status ailments, and restores full HP. During play, rest at the
 Adventurer's Inn to recover HP or visit the Temple of Cant for conditions such
 as paralysis and death.
@@ -102,6 +103,23 @@ ASCII gallery, and spell translations. The Apple II reference tools are in
 `W68A.CMD` is the interactive ANSI build. `W68C.CMD` provides the plain serial
 resource trace used by the dungeon checks. See [DUNGEON.md](DUNGEON.md) for the
 scripted route and reference outputs.
+
+### Text review
+
+After extracting the player-supplied disks, run `python3 scripts/extract_display_text.py`
+to create `W68/text-review/display-strings.csv`. The inventory keeps the
+original text, its source location, and suggested uppercase and proper-name
+forms. Use `replacement` for edits. Original room messages appear together
+with their line breaks intact. `wrap` marks prose that can be reflowed later,
+while fixed layouts and diagnostics have their own labels.
+
+Packaging lowercases combat, reward, Camp, town notice, and room prose. The
+generated FLEX files preserve the original line widths, spell names, command
+keys, and uppercase monster and item names. The ANSI and plain serial commands
+share these packaged messages.
+
+The review inventory stays local and is ignored by Git. To generate another
+copy, pass `--output` with a new path.
 
 ## License
 

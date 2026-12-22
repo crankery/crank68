@@ -1,5 +1,6 @@
 // Boot real C68 FLEX, run the guest executor, and record pre-instruction state.
 #include "../../../os/flex2/tests/flex_harness.h"
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -57,6 +58,8 @@ int main(int argc, char **argv) {
     std::copy_n(bus.disk.begin(),256,bus.ram.begin()+0x100);
     cpu.s_.pc=0x100;
     const auto maze_begin = sym("maze_base"), stack_floor = sym("stack_floor");
+    const auto seed_address = sym("rng_seed");
+    const auto *seed_text = std::getenv("W68_TEST_SEED");
     for(unsigned n=0;n<600000000;++n) {
       if (ansi && command && !steps && cpu.s_.pc==splash_wait) {
         splash_output_size=bus.output.size();
@@ -71,6 +74,11 @@ int main(int argc, char **argv) {
       if (steps && cpu.s_.sp >= maze_begin && cpu.s_.sp < stack_floor)
         throw std::runtime_error("CPU stack overlapped W68 workspace");
       if(cpu.s_.pc==step) {
+        if (steps == 0 && seed_text) {
+          const auto seed = std::stoul(seed_text, nullptr, 0);
+          for (unsigned i = 0; i < 4; ++i)
+            bus.ram[seed_address + i] = uint8_t(seed >> (24 - 8 * i));
+        }
         require(bus.ram[unitread] == 0x7f,
                 "W68 code overwritten at UNITREAD after guest step "+std::to_string(steps)+
                 " segment "+std::to_string(bus.ram[sid])+" pc="+std::to_string(val16(pc)));

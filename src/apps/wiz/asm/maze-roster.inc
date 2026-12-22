@@ -121,3 +121,13 @@ maze_roster_hp_valid:
 maze_roster_slack: .byte 0
 maze_roster_healthy: .ascii "OK    "
         .byte 4
+
+camp_message_enter:
+        ldx call_sid
+        cpx #0x1201             ; CAMP_P01 starts a new visit
+        bne camp_message_enter_done
+menu_message_reset:
+        ldaa #25
+        staa menu_message_row
+camp_message_enter_done:
+        rts

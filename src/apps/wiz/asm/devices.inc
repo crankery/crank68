@@ -339,17 +339,17 @@ resource_args: .ascii " args="
         .byte 4
 resource_end: .ascii "]\r\n"
         .byte 4
-resource_disk_read_text: .ascii "\r\n[RESOURCE disk.read file=SCEN.DAT block="
+resource_disk_read_text: .ascii "\r\n[RESOURCE disk.read file=W68SCEN.DAT block="
         .byte 4
-resource_disk_directory: .ascii "\r\n[RESOURCE disk.read file=DIR.DAT block="
+resource_disk_directory: .ascii "\r\n[RESOURCE disk.read file=W68DIR.DAT block="
         .byte 4
-resource_disk_messages: .ascii "\r\n[RESOURCE disk.read file=MESGS.DAT block="
+resource_disk_messages: .ascii "\r\n[RESOURCE disk.read file=W68MESGS.DAT block="
         .byte 4
-resource_disk_write: .ascii "\r\n[RESOURCE disk.write file=SCEN.DAT block="
+resource_disk_write: .ascii "\r\n[RESOURCE disk.write file=W68SCEN.DAT block="
         .byte 4
 resource_disk_bytes: .ascii " bytes="
         .byte 4
-resource_asset: .ascii "\r\n[RESOURCE asset.WIZ segment="
+resource_asset: .ascii "\r\n[RESOURCE asset.W68 segment="
         .byte 4
 resource_hgr: .ascii "\r\n[RESOURCE graphics.HGR dst="
         .byte 4

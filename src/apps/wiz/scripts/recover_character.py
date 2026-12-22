@@ -1,7 +1,7 @@
 """Return one saved character to town in the Castle fixture's session disk.
 
 Run only after stopping the emulator. The Castle fixture cannot resume a party
-left in the maze, but SCEN.DAT still marks its characters as away.
+left in the maze, but W68SCEN.DAT still marks its characters as away.
 """
 import argparse
 from hashlib import sha256
@@ -23,7 +23,7 @@ def main():
     session = current_session_path(root)
     original = session.read_bytes()
     image = bytearray(original)
-    sectors = file_sectors(image, 'SCEN.DAT')
+    sectors = file_sectors(image, 'W68SCEN.DAT')
     payload = b''.join(image[offset + 4:offset + SECTOR] for offset in sectors)
     needle = bytes((len(name),)) + name
     matches = [i for slot in range(ROSTER_SLOTS)

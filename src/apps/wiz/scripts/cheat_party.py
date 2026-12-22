@@ -1,7 +1,7 @@
 """Put a ready to play six person party into a W68 FLEX session.
 
 Run with the emulator stopped. The script backs up the entire disk, updates
-six SCEN.DAT character records and the PARTY.DAT selection, and leaves other
+six W68SCEN.DAT character records and the W68PARTY.DAT selection, and leaves other
 roster entries alone.
 """
 import argparse
@@ -112,7 +112,7 @@ def make_record(template: bytes, character: Character) -> bytes:
 
 def change_party(image: bytes) -> tuple[bytes, list[tuple[str, int]]]:
     modified = bytearray(image)
-    sectors = file_sectors(modified, 'SCEN.DAT')
+    sectors = file_sectors(modified, 'W68SCEN.DAT')
     payload = bytearray().join(modified[offset + 4:offset + SECTOR]
                                for offset in sectors)
     slots = [(record_offset(i), bytes(payload[record_offset(i):record_offset(i) + RECORD_SIZE]))
@@ -147,7 +147,7 @@ def change_party(image: bytes) -> tuple[bytes, list[tuple[str, int]]]:
     for number, sector in enumerate(sectors):
         start = number * (SECTOR - 4)
         modified[sector + 4:sector + SECTOR] = payload[start:start + SECTOR - 4]
-    put_file_data(modified, 'PARTY.DAT', bytes((len(assigned),)) +
+    put_file_data(modified, 'W68PARTY.DAT', bytes((len(assigned),)) +
                   bytes(slot - 1 for _, slot in assigned))
     return bytes(modified), assigned
 

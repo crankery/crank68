@@ -2,11 +2,13 @@
         .org 0x4eb0
 specials_overlay_start:
 specials_capture_message:
-        ldaa graphics_cursor_row
-        cmpa #11
-        bcs specials_capture_done
-        cmpa #15
-        bcc specials_capture_done
+        ldx pc
+        cpx #0x099a             ; P20 printed a scenario line, rather than a pager hint
+        bne specials_capture_done
+        ; P20 starts at guest row 11. W68A's log has twelve rows, so page
+        ; at row 23 instead of row 15. The overlay is private to this run.
+        ldaa #23                ; SLDC 23 at the P20 page-limit comparison
+        staa overlay_base+0x0944
         ldaa #2
         staa graphics_special_pending
         ldx string_ptr

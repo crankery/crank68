@@ -13,7 +13,7 @@ menu_notice_check:
         tst graphics_active
         bne menu_notice_regular
         jsr message_append_pascal
-        jsr menu_message_show
+        jsr menu_notice_show
         jmp vm_step
 menu_notice_regular:
         jmp runtime_string_body
@@ -45,14 +45,15 @@ message_append_stage:
 message_pad_done:
         rts
 
-; Portraits end on row 20. Keep the four newest notices below them.
+; Menus show only notices issued during the current Camp or town visit.
 menu_message_show:
-        ldx #message_end-160
-        ldaa #21
+        jsr menu_message_start
+        cmpa #25
+        beq menu_message_done
         staa graphics_line_row
 menu_message_line:
         ldaa graphics_line_row
-        ldab #41
+        jsr menu_message_column
         jsr ansi_pos
         ldab #40
 menu_message_char:
@@ -65,6 +66,7 @@ menu_message_char:
         ldaa graphics_line_row
         cmpa #25
         bne menu_message_line
+menu_message_done:
         rts
 
 message_clear:
@@ -82,7 +84,17 @@ message_clear_row:
 ansi_combat_options_draw:
         jsr graphics_render_rows
         jmp ansi_screen_done
-menu_messages_active: .byte 0
+menu_message_row: .byte 25
+
+; Between the BIOS NMI state at $9B24–$9B26 and monitor scratch at $9B40.
+        .org 0x9b27
+menu_notice_show:
+        ldaa menu_message_row
+        cmpa #21
+        bls menu_notice_draw
+        dec menu_message_row
+menu_notice_draw:
+        jmp menu_message_show
 
 ; The BIOS uses $9C00–$9CFF. FLEX and the monitor stack use higher RAM.
         .org 0x9d00
