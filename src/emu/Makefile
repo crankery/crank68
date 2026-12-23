@@ -28,6 +28,9 @@ TEST_CPPFLAGS := $(CPPFLAGS) -I./gtest/googletest/include
 CXXFLAGS := -std=c++17 -Wall -O2 -g -MMD -MP
 LDFLAGS :=
 LDLIBS :=
+ifeq ($(shell uname -s),Darwin)
+LDLIBS += -framework AudioToolbox
+endif
 
 # outputs
 TARGET := $(BIN_DIR)/$(APP_NAME)
@@ -72,6 +75,7 @@ $(TARGET): $(APP_OBJS)
 # test runner
 test: $(TEST_BIN) $(TARGET)
 	./$(TEST_BIN)
+	$(PYTHON) tests/sound_smoke.py $(TARGET)
 	$(PYTHON) tests/tcp_console_smoke.py $(TARGET)
 
 $(TEST_BIN): $(CORE_OBJS) $(TEST_OBJS) $(GTEST_LIBS)
@@ -80,7 +84,7 @@ $(TEST_BIN): $(CORE_OBJS) $(TEST_OBJS) $(GTEST_LIBS)
 		$(CORE_OBJS) \
 		$(TEST_OBJS) \
 		$(GTEST_LIBS) \
-		-pthread
+		-pthread $(LDLIBS)
 
 # googletest local build
 gtest: $(GTEST_LIBS)

@@ -13,6 +13,7 @@
 #include "sd.h"
 #include "switches.h"
 #include "rtc.h"
+#include "sn76489.h"
 
 class MemoryIO : public Mem
 {
@@ -46,6 +47,15 @@ public:
         auto sd = std::make_unique<Sd>(path);
         devices_.push_back(sd.get());
         sd_ = std::move(sd);
+    }
+
+    Sn76489 *attachSoundBoard(unsigned revision, const uint32_t &cpuCycles,
+                              Sn76489::SampleSink sink)
+    {
+        auto sound = std::make_unique<Sn76489>(revision, cpuCycles, std::move(sink));
+        devices_.push_back(sound.get());
+        sound_ = std::move(sound);
+        return sound_.get();
     }
 
     virtual uint8_t read(uint16_t addr) const override
@@ -93,4 +103,5 @@ private:
 
     std::vector<MemoryIODevice *> devices_;
     std::unique_ptr<Sd> sd_;
+    std::unique_ptr<Sn76489> sound_;
 };

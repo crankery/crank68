@@ -48,6 +48,29 @@ Without `--sram-image`, SRAM lasts only for the current process.
 Existing `--load file@address` loads through the CPU memory map; it does not
 load the full SRAM image or change I/O latches.
 
+## SN76489AN sound
+
+On macOS, pass `--audio` to play the 4 MHz BOOP board through the host's
+audio output. It also enables the 1 MHz CPU throttle. From `src`, use
+`make run AUDIO=1` or `make run-mikbug AUDIO=1`, then enter `BOOP` in FLEX.
+The speaker output is local to the emulator host, including with the TCP console.
+
+The emulated board is write-only at `$E060`. Revision 1 reverses the data bits
+and is the standalone emulator default. Use `--sound-board-rev 2` with
+revision 2 firmware. The system make targets use `SOUND_BOARD_REV` for both
+firmware and emulator audio.
+
+Use `--audio-wav recording.wav` in place of `--audio` to capture 48 kHz mono PCM
+without a speaker or real-time throttle. The WAV header is finalized when the
+emulator exits normally, including on Ctrl-] or SIGTERM.
+
+The model implements the three tone channels, periodic and white noise, and the
+chip's attenuation steps. It uses emulated CPU cycles for timing and a
+DC-blocked digital mix. The board leaves READY disconnected.
+
+References include the [SN76489AN data sheet](https://whycan.com/files/members/3746/SN76489AN_-_Manual.pdf)
+and [MAME's SN76489A model](https://github.com/mamedev/mame/blob/master/src/devices/sound/sn76496.cpp).
+
 ## SD interface
 
 The emulated Ricoh RP5C01A calendar uses an address latch at `$E070` and a

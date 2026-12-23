@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <sstream>
 
+#include "audio/audioOutput.h"
 #include "machine/machine.h"
 #include "terminal/tcpConsole.h"
 
@@ -37,6 +38,9 @@ volatile std::sig_atomic_t stop_requested_ = 0;
 void request_stop(int) { stop_requested_ = 1; }
 bool show_control_ = false;
 bool throttle_enabled_ = false;
+bool live_audio_ = false;
+std::optional<std::string> audio_wav_;
+unsigned sound_board_rev_ = 1;
 constexpr int nmi_key_ = 0x1c; // Ctrl-\\, reserved for the host NMI button.
 const uint64_t sleep_threshold_cycles = 1000; // sleep/check every 1000 cycles
 uint64_t total_cycles_ = 0;
@@ -174,6 +178,35 @@ int parse_args(int argc, char **argv)
                 return 1;
             }
             sd_image_ = argv[++i];
+            continue;
+        }
+
+        if (arg == "--audio")
+        {
+            live_audio_ = true;
+            continue;
+        }
+
+        if (arg == "--audio-wav")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fprintf(stderr, "--audio-wav requires a filename\n");
+                return 1;
+            }
+            audio_wav_ = argv[++i];
+            continue;
+        }
+
+        if (arg == "--sound-board-rev")
+        {
+            if (i + 1 >= argc || (std::string_view(argv[i+1]) != "1" &&
+                                   std::string_view(argv[i+1]) != "2"))
+            {
+                std::fprintf(stderr, "--sound-board-rev requires 1 or 2\n");
+                return 1;
+            }
+            sound_board_rev_ = argv[++i][0] - '0';
             continue;
         }
 
@@ -444,7 +477,7 @@ void throttle()
     }
 }
 
-void run()
+void run(Sn76489 *sound)
 {
     std::optional<uint16_t> lastBreakpoint;
 
@@ -456,10 +489,17 @@ void run()
 
     char message[256];
     uint64_t last_tcp_poll=0;
+    uint32_t last_audio_cycle = machine_.cpu_->cycles_;
 
     while (1)
     {
         if (stop_requested_) return;
+        const auto cycles = machine_.cpu_->cycles_;
+        if (sound && cycles - last_audio_cycle >= 1000)
+        {
+            sound->advance();
+            last_audio_cycle = cycles;
+        }
         if (tcp_console_) {
             // The launching terminal remains a local shutdown/debug console.
             if (isatty(0) && kbhit()) {
@@ -467,7 +507,6 @@ void run()
                 if (key==(']' & 0x1f)) return;
                 if (key==nmi_key_) machine_.cpu_->requestNmi();
             }
-            const auto cycles=machine_.cpu_->cycles_;
             if (!tcp_console_->connected() || !tcp_console_->writable() ||
                 cycles-last_tcp_poll>=1000) {
                 tcp_console_->poll();
@@ -566,6 +605,12 @@ int main(int argc, char **argv)
         return -1;
     }
 
+    if (live_audio_ && audio_wav_)
+    {
+        std::fprintf(stderr, "Choose --audio or --audio-wav.\n");
+        return 1;
+    }
+
     if (sram_image_)
     {
         try
@@ -614,6 +659,28 @@ int main(int argc, char **argv)
                      tcp_console_->port());
         std::fprintf(stderr,"CPU pauses on disconnect; reconnect to continue. Stop locally with Ctrl-] or a signal.\n");
     }
+    std::unique_ptr<AudioOutput> audio;
+    Sn76489 *sound = nullptr;
+    try
+    {
+        if (live_audio_)
+        {
+            audio = AudioOutput::speakers();
+            throttle_enabled_ = true;
+        }
+        else if (audio_wav_)
+            audio = AudioOutput::wav(*audio_wav_);
+
+        if (audio)
+            sound = machine_.memory_io_->attachSoundBoard(sound_board_rev_, machine_.cpu_->cycles_,
+                [output = audio.get()](int16_t sample) { output->sample(sample); });
+    }
+    catch (const std::exception &e)
+    {
+        std::fprintf(stderr, "Sound: %s\n", e.what());
+        return 1;
+    }
+
     std::signal(SIGINT,request_stop);
     std::signal(SIGTERM,request_stop);
     set_conio_terminal_mode();
@@ -626,13 +693,27 @@ int main(int argc, char **argv)
     int result = 0;
     try
     {
-        run();
+        run(sound);
     }
     catch (const std::exception &e)
     {
         machine_.cpu_->trace(machine_.cpu_->s_.pc);
         fprintf(stderr, "%s", e.what());
         result = 1;
+    }
+
+    if (sound)
+    {
+        try
+        {
+            sound->advance();
+            audio->finish();
+        }
+        catch (const std::exception &e)
+        {
+            std::fprintf(stderr, "Sound: %s\n", e.what());
+            result = 1;
+        }
     }
 
     auto state = machine_.cpu_->s_;

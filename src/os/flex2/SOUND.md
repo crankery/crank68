@@ -14,6 +14,7 @@ which TI defines as the *most significant* bit; its command bytes are reversed
 in software. Revision `.02` crosses the data lines on the PCB. Build with
 `make SOUND_BOARD_REV=2` when using that revision. The default is revision 1.
 
-The emulator currently ignores writes to the unattached sound address. The
-smoke test records them and checks the command sequence, but the actual sound,
-volume and timing need a check on the assembled board.
+On macOS, run `make run-mikbug AUDIO=1` from `src` to hear the startup tone
+and the FLEX `BOOP` command in the emulator. The make target configures the
+emulator for the same board revision as the ROM and FLEX. See the
+[emulator sound options](../../emu/README.md#sn76489an-sound) for WAV capture.

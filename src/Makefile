@@ -1,6 +1,7 @@
 PYTHON ?= python3
 DRIVE_LAYOUT ?= sram-first
 SOUND_BOARD_REV ?= 1
+EMU_AUDIO := $(if $(filter 1,$(AUDIO)),--audio --sound-board-rev $(SOUND_BOARD_REV))
 SD_VOLUME ?= $(if $(filter sd-first,$(DRIVE_LAYOUT)),0,1)
 SRAM_SESSION := $(if $(filter sd-first,$(DRIVE_LAYOUT)),build/session-sram-sd-first.dsk,build/session.dsk)
 GALASM := tools/GALasm/src/galasm
@@ -61,12 +62,12 @@ session: system
 
 run: session
 	$(MAKE) -C hw/roms/c68bios all
-	build/system/emu --load hw/roms/c68bios/c68.rom@E000 --sram-image $(SRAM_SESSION) --sd-image build/session-sd-$(DRIVE_LAYOUT).dsk $(if $(TCP_PORT),--tcp-console $(TCP_PORT)) $(if $(filter 1,$(TRACE)),--trace) $(if $(filter 1,$(THROTTLE)),--throttle)
+	build/system/emu --load hw/roms/c68bios/c68.rom@E000 --sram-image $(SRAM_SESSION) --sd-image build/session-sd-$(DRIVE_LAYOUT).dsk $(if $(TCP_PORT),--tcp-console $(TCP_PORT)) $(if $(filter 1,$(TRACE)),--trace) $(if $(filter 1,$(THROTTLE)),--throttle) $(EMU_AUDIO)
 
 run-c68bios: run
 
 run-mikbug: session
-	build/system/emu --load build/system/mikbug2.rom@E000 --sram-image $(SRAM_SESSION) --sd-image build/session-sd-$(DRIVE_LAYOUT).dsk $(if $(TCP_PORT),--tcp-console $(TCP_PORT)) $(if $(filter 1,$(TRACE)),--trace) $(if $(filter 1,$(THROTTLE)),--throttle)
+	build/system/emu --load build/system/mikbug2.rom@E000 --sram-image $(SRAM_SESSION) --sd-image build/session-sd-$(DRIVE_LAYOUT).dsk $(if $(TCP_PORT),--tcp-console $(TCP_PORT)) $(if $(filter 1,$(TRACE)),--trace) $(if $(filter 1,$(THROTTLE)),--throttle) $(EMU_AUDIO)
 
 # Only these explicit targets contact (or display commands for) the programmer.
 program-avr: system
