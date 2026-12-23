@@ -68,8 +68,13 @@ code_copy_loop:
 
 ; Segment IDs 7-20 in file order. Each is < 8 KiB, so one fits the overlay.
 segment_sizes:
+        .ifdef WIZARDRY_II
+        .word 7794,7476,6122,50,1736,cutil_size,196
+        .word 4942,3650,5710,3570,6270,4744,runner_size
+        .else
         .word 7766,7012,5588,50,1584,cutil_size,196
-        .word 4740,3486,5736,5900,6334,5034,4952
+        .word 4740,3486,5736,5900,6334,5034,runner_size
+        .endif
 
 ; FMS sequential byte reads. All data remains on a private FLEX drive.
 init_file_fcb:
@@ -217,13 +222,13 @@ keyboard_caller_back:
         cmpa #20
         bne keyboard_context_done
         ldaa 1,x
-        cmpa #20
+        cmpa #stairs_proc
         bne keyboard_check_runner
         ldaa #1
         staa input_context
         bra keyboard_context_done
 keyboard_check_runner:
-        cmpa #14
+        cmpa #runner_input_proc
         bne keyboard_context_done
         ldaa #2
         staa input_context
@@ -281,9 +286,9 @@ input_maze_action:
         clr graphics_special_pending
 input_guest_key:
         staa last_key
-        ldaa globals+50
+        ldaa globals+maze_east
         staa previous_x
-        ldaa globals+48
+        ldaa globals+maze_north
         staa previous_y
         ldaa last_key
         ldx keyboard_dest
@@ -293,31 +298,33 @@ input_guest_key:
 unit_bad:
         jmp unsupported
 scenario_read:
+        ; Both supported images put the start of data below block 256 and
+        ; the message table above it. Each file spans fewer than 128 blocks.
         ldab scenario_block
         ldaa scenario_block+1
         tstb
         beq scenario_check_low
         decb
         bne scenario_bad_block
-        cmpa #9
+        cmpa #<messages_first
         bcc scenario_check_messages
-        adda #107               ; blocks 256 through 264 in W68SCEN.DAT
+        adda #256-scenario_first
         bra scenario_select
 scenario_check_low:
-        cmpa #149
+        cmpa #scenario_first
         bcc scenario_low_data
         cmpa #6
         bcc scenario_bad_block
         incb                   ; W68DIR.DAT
         bra scenario_read_only
 scenario_low_data:
-        suba #149               ; low byte of block - 149
+        suba #scenario_first
         bra scenario_select
 scenario_check_messages:
-        cmpa #24
+        cmpa #<messages_end
         bcc scenario_bad_block
         ldab #2
-        suba #9                 ; low byte of block - 265
+        suba #<messages_first
 scenario_read_only:
         tst scenario_mode
         bne scenario_bad_block

@@ -1,6 +1,7 @@
 // Boot real C68 FLEX, run the guest executor, and record pre-instruction state.
 #include "../../../os/flex2/tests/flex_harness.h"
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -32,7 +33,10 @@ int main(int argc, char **argv) {
     Bus bus;
     bus.disk = file((test == "explore" || test == "explore-ansi") && argc > 3 ? argv[3] : "build/wiz-test.dsk");
     Cpu cpu(bus);
-    auto sym = [](const std::string &s) { return symbol("build/w68.lst", s); };
+    const auto *custom_listing = std::getenv("W68_TEST_LISTING");
+    const std::filesystem::path listing = custom_listing ? custom_listing : "build/w68.lst";
+    const auto output_prefix = (listing.parent_path() / test).string();
+    auto sym = [&](const std::string &s) { return symbol(listing.c_str(), s); };
     const auto wait = symbol("../../os/flex2/build/c68flex.lst", "C68INW");
     const auto step = sym("vm_step"), done = sym("input_wait");
     const auto spell_wait = sym("spell_wait");
@@ -43,8 +47,9 @@ int main(int argc, char **argv) {
     const auto pc = sym("pc"), sid = sym("sid"), proc = sym("proc");
     const auto frames = sym("frame_count"), sp = sym("vm_sp");
     const auto flood_sp = sym("flood_sp"), flood_base = sym("code11_base");
+    const auto code1 = sym("code1_base"), overlay = sym("overlay_base");
     const auto val16 = [&](uint16_t a) { return unsigned(bus.ram[a])*256+bus.ram[a+1]; };
-    std::ofstream trace("build/"+test+".csv");
+    std::ofstream trace(output_prefix+".csv");
     trace << "step,segment,procedure,pc,opcode,frames,depth,tos\n";
     unsigned steps=0;
     unsigned fms_calls=0;
@@ -84,7 +89,7 @@ int main(int argc, char **argv) {
                 " segment "+std::to_string(bus.ram[sid])+" pc="+std::to_string(val16(pc)));
         const unsigned s=bus.ram[sid], p=val16(pc);
         const unsigned depth=(val16(sp)-0x8800)/2;
-        const unsigned op=bus.ram[(s==1?0x7200:s==11?0x8c00:0x3500)+p];
+        const unsigned op=bus.ram[(s==1?code1:s==11?flood_base:overlay)+p];
         const auto frame_depth = bus.ram[frames] + (val16(flood_sp) - flood_base) / 3;
         trace << ++steps << ',' << s << ',' << unsigned(bus.ram[proc]) << ','
               << std::hex << std::uppercase << std::setw(4) << std::setfill('0') << p << ','
@@ -134,13 +139,13 @@ int main(int argc, char **argv) {
           return 0;
         }
         trace.close();
-        std::ofstream("build/"+test+"-output.bin",std::ios::binary).write(bus.output.data(),bus.output.size());
+        std::ofstream(output_prefix+"-output.bin",std::ios::binary).write(bus.output.data(),bus.output.size());
         if (test == "explore" || test == "explore-ansi") {
-          std::ofstream("build/"+test+"-disk.dsk",std::ios::binary).write(
+          std::ofstream(output_prefix+"-disk.dsk",std::ios::binary).write(
               reinterpret_cast<const char *>(bus.disk.data()),bus.disk.size());
-          std::ofstream("build/"+test+"-globals.bin",std::ios::binary).write(
-              reinterpret_cast<const char *>(bus.ram.data()+0x5400),3438);
-          std::ofstream("build/"+test+"-preview.bin",std::ios::binary).write(
+          std::ofstream(output_prefix+"-globals.bin",std::ios::binary).write(
+              reinterpret_cast<const char *>(bus.ram.data()+sym("globals")),sym("global_size"));
+          std::ofstream(output_prefix+"-preview.bin",std::ios::binary).write(
               reinterpret_cast<const char *>(bus.ram.data()+sym("text_preview")),41);
           if (flex_prompt) {
             require(bus.output.size() >= 3 &&
@@ -175,7 +180,7 @@ int main(int argc, char **argv) {
         return 0;
       }
       if(command && steps>0 && (cpu.s_.pc==unsupported || cpu.s_.pc==failed)) {
-        std::ofstream("build/"+test+"-output.bin",std::ios::binary).write(bus.output.data(),bus.output.size());
+        std::ofstream(output_prefix+"-output.bin",std::ios::binary).write(bus.output.data(),bus.output.size());
         throw std::runtime_error("Guest stopped after "+std::to_string(steps)+
             " instructions, segment "+std::to_string(bus.ram[sid])+" procedure "+
             std::to_string(bus.ram[proc])+" pc="+std::to_string(val16(pc)));

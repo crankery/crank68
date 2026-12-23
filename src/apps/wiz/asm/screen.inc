@@ -70,7 +70,7 @@ maze_check_dark:
         cmpa #2
         bne maze_note_dark_done
         ldx pc
-        cpx #0x048a
+        cpx #maze_dark_pc
         bne maze_note_dark_done
         inc maze_map_dark
         tst maze_depth
@@ -277,18 +277,18 @@ ansi_debug_state:
         ldaa #'@'
         jsr outch
         ; Spoiler-free position token. See scripts/maze_position.py.
-        ldaa globals+48
+        ldaa globals+maze_north
         eora #0x6d
         jsr emit_hex_byte
         jsr ansi_dungeon_level
         asla
         asla
-        ldab globals+44
+        ldab globals+maze_heading
         andb #3
         aba
         eora #0xa9
         jsr emit_hex_byte
-        ldaa globals+50
+        ldaa globals+maze_east
         eora #0xb7
         jsr emit_hex_byte
         ldaa #' '
@@ -317,10 +317,10 @@ ansi_key_emit:
         cmpa #'F'
         bne ansi_key_done
 ansi_check_blocked:
-        ldaa globals+50
+        ldaa globals+maze_east
         cmpa previous_x
         bne ansi_key_done
-        ldaa globals+48
+        ldaa globals+maze_north
         cmpa previous_y
         bne ansi_key_done
         ldx #ansi_blocked_text
@@ -403,12 +403,12 @@ graphics_update_party:
         ldx graphics_enemy_group
         beq graphics_live_done
         ldaa graphics_enemy_group+1
-        suba #0x1c              ; previous group (-292), then first member (+8)
+        suba #<(combat_group_size-8) ; previous group, then its first member
         staa graphics_live_member+1
         ldaa graphics_enemy_group
-        sbca #1
+        sbca #>(combat_group_size-8)
         staa graphics_live_member
-        ldx #globals+146
+        ldx #globals+party_records
         stx graphics_live_record
         ldaa #2
         staa graphics_line_row
@@ -419,7 +419,7 @@ graphics_live_next:
         bcc graphics_live_done
         jsr graphics_live_format
         jsr graphics_live_draw
-        ldab #14
+        ldab #combat_member_size
         ldx graphics_live_member
 graphics_live_step:
         inx
@@ -446,7 +446,7 @@ graphics_live_blank:
         cpx #graphics_live_field+14
         bne graphics_live_blank
         ldx graphics_live_member
-        ldab 12,x
+        ldab combat_member_status,x
         cmpb #5
         bcc graphics_live_zero
         ldaa 7,x
@@ -463,7 +463,7 @@ graphics_live_hp:
         ldx #graphics_live_field+5
         jsr graphics_live_digits
         ldx graphics_live_member
-        ldaa 12,x
+        ldaa combat_member_status,x
         beq graphics_live_healthy
         cmpa #7
         bhi graphics_live_done
@@ -472,7 +472,7 @@ graphics_live_hp:
         asla
         asla
         aba
-        ldx #globals+1640       ; RUNNER_P12 status strings, ten bytes each
+        ldx #globals+status_table       ; RUNNER_P12 status strings, ten bytes each
 graphics_live_status_seek:
         tsta
         beq graphics_live_status

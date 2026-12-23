@@ -7,16 +7,13 @@
         .equ getfil, 0xad2d
         .equ seg1base, 0x2700
         .equ overlay_base, 0x3500
-        .equ cutil_size, 7014
-        .equ code1_base, 0x7200
-        .equ code11_base, 0x8c00
+        .include "asm/scenario-profile.inc"
         .equ frames, 0x9400
         .equ globals, 0x5400
         .equ maze_base, 0x9500
         .equ maze_end, maze_base+800
         .equ graphics_base, 0x8000
         .equ graphics_end, 0x83c0
-        .equ graphics_glyph_base, 0x5f6a ; globals word 1462, ASCII space glyph
         .equ screen_base, 0x8400
         .equ screen_end, 0x87c0
         ; Above W68's private stack and below the FLEX system stack.

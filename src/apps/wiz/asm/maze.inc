@@ -5,7 +5,7 @@ graphics_check_text:
         cmpa #9
         bne graphics_normal_text
         ldaa proc
-        cmpa #20
+        cmpa #specials_text_proc
         bne graphics_normal_text
         jmp specials_capture_message
 graphics_normal_text:
@@ -52,6 +52,7 @@ native_size_shared_spells:
         ldx #spell_overlay_end-overlay_base
         rts
 native_size_rewards:
+        .ifndef WIZARDRY_II
         cmpa #19
         bne native_size_specials
         ldx #reward_overlay_end-overlay_base
@@ -61,6 +62,7 @@ native_size_specials:
         bne native_size_done
         ldx #specials_overlay_end-overlay_base
 native_size_done:
+        .endif
         rts
 
 ; Replace the maze before COMBAT_P01 and CINIT page in their data.
@@ -77,21 +79,21 @@ encounter_load_segment:
 
 ; Native display code appended to the RUNNER overlay by package.py.
 ; These routines run only while RUNNER's guest segment is resident.
-        .org 0x4858
+        .org overlay_base+runner_size
 maze_overlay_start:
 ; RUNNER_P02 gets left, right and front wall types from P05, P06
 ; and P04. Capture the returns at the three center-cell call sites.
 maze_cell_return:
         ldx pc
-        cpx #0x04c6
+        cpx #maze_left_pc
         beq maze_left_return
-        cpx #0x04ed
+        cpx #maze_right_pc
         beq maze_right_return
-        cpx #0x04d7
+        cpx #maze_left_flank_pc
         beq maze_left_flank
-        cpx #0x04fd
+        cpx #maze_right_flank_pc
         beq maze_right_flank
-        cpx #0x0512
+        cpx #maze_front_pc
         beq maze_front_return
 maze_cell_done:
         rts
@@ -427,7 +429,7 @@ maze_extra_coordinates:
         staa maze_extra_east
         ldaa 20,x
         staa maze_extra_north
-        ldaa globals+44
+        ldaa globals+maze_heading
         jsr maze_step_cell
         jsr maze_floor_base
 
@@ -481,33 +483,33 @@ maze_extra_walls:
         clr maze_flank_left
         clr maze_flank_right
         jsr maze_locate_walls
-        ldaa globals+44
+        ldaa globals+maze_heading
         deca
         jsr maze_map_wall
         tab
         ldx #maze_wall_left
         jsr maze_draw_side
-        ldaa globals+44
+        ldaa globals+maze_heading
         inca
         jsr maze_map_wall
         tab
         ldx #maze_wall_right
         jsr maze_draw_side
-        ldaa globals+44
+        ldaa globals+maze_heading
         jsr maze_map_wall
         staa return_value+1
         ldx maze_extra_east
         stx maze_center_cell
         tst maze_wall_left
         bne maze_extra_right_flank
-        ldaa globals+44
+        ldaa globals+maze_heading
         deca
         bsr maze_neighbor_front
         staa maze_flank_left
 maze_extra_right_flank:
         tst maze_wall_right
         bne maze_extra_draw
-        ldaa globals+44
+        ldaa globals+maze_heading
         inca
         bsr maze_neighbor_front
         staa maze_flank_right
@@ -519,7 +521,7 @@ maze_extra_done:
 maze_neighbor_front:
         bsr maze_step_cell
         bsr maze_locate_walls
-        ldaa globals+44
+        ldaa globals+maze_heading
         jsr maze_map_wall
         ldx maze_center_cell
         stx maze_extra_east

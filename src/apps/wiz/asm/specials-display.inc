@@ -1,14 +1,14 @@
-; Native display for paged dungeon messages, loaded with SPECIALS.
-        .org 0x4eb0
+; Native display for paged dungeon messages. Resident in Wizardry II.
+        .org specials_bank
 specials_overlay_start:
 specials_capture_message:
         ldx pc
-        cpx #0x099a             ; P20 printed a scenario line, rather than a pager hint
+        cpx #specials_text_pc    ; just printed a scenario line
         bne specials_capture_done
-        ; P20 starts at guest row 11. W68A's log has twelve rows, so page
+        ; The guest starts at row 11. W68A's log has twelve rows, so page
         ; at row 23 instead of row 15. The overlay is private to this run.
-        ldaa #23                ; SLDC 23 at the P20 page-limit comparison
-        staa overlay_base+0x0944
+        ldaa #23                ; SLDC 23 at the page-limit comparison
+        staa overlay_base+specials_page_pc
         ldaa #2
         staa graphics_special_pending
         ldx string_ptr
@@ -27,7 +27,7 @@ specials_render_wait:
         ldaa party_caller_proc
         cmpa #19
         beq specials_render_message
-        cmpa #20
+        cmpa #specials_wait_proc
         beq specials_render_message
 specials_other_wait:
         jmp ansi_regular_scene

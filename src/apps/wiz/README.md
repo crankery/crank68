@@ -44,6 +44,25 @@ pauses until a client reconnects. Use `make run-tcp TCP_PORT=6801` to select
 another port, or `make run-tcp TRACE=1` to include recent CPU instructions in
 `emu_traceback.log` if the emulator exits on an error.
 
+### Wizardry II
+
+Place your own *The Knight of Diamonds* Apple II disks in 140 KiB DOS order at
+`W68/disks/wizardry-ii/Boot.dsk` and `W68/disks/wizardry-ii/Scenario.dsk`.
+`make wizardry-ii` packages those images directly. Run `make run-ii-tcp` for
+the TCP console or `make run-ii` for the local console, then enter `1.W68A` at
+the FLEX prompt.
+
+Wizardry II keeps its roster, party, and session images in `build/ii/`. On
+the first visit, use the Training Grounds roster to see who is available
+and add characters at the Tavern. The development disk's roster has THUG,
+HALIG, KELRACH, and FURY available. To heal the active Wizardry II roster
+while the emulator is stopped, run `python3 scripts/session.py --scenario 2 --recover`.
+
+The port has been exercised through town, dungeon floor changes, and a
+complete first-floor combat encounter with spellcasting and rewards. Wizardry II
+retains the original message casing and uses the shared ASCII gallery
+for its first 20 portrait slots.
+
 ## Playing
 
 - At the Edge of Town, press `M` to enter Camp. Press `L` to leave Camp and
@@ -99,6 +118,8 @@ ASCII gallery, and spell translations. The Apple II reference tools are in
 - `make ansi` checks the ANSI interface, maze display, and movement.
 - `make encounter` checks the route from the Castle to a dungeon encounter.
 - `make party-test` covers party management, combat, rewards, and saved sessions.
+- `make test-ii` exercises Wizardry II with the THUG, HALIG, KELRACH, and FURY
+  roster on the development scenario disk.
 
 `W68A.CMD` is the interactive ANSI build. `W68C.CMD` provides the plain serial
 resource trace used by the dungeon checks. See [DUNGEON.md](DUNGEON.md) for the

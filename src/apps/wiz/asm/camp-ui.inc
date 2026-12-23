@@ -108,7 +108,7 @@ camp_spell_check:
         cmpa #6
         bne camp_spell_regular
         ldx pc
-        cpx #0x07ac            ; CAMP_P06 reads the spell name
+        cpx #camp_spell_pc            ; CAMP_P06 reads the spell name
         bne camp_spell_regular
         ldx lex_parent          ; CAMP_P03 local 2 is the inspected character
         ldx 4,x
@@ -120,7 +120,7 @@ camp_spell_regular:
 camp_spell_finish:
         tsta
         bne camp_spell_redraw
-        ldx #0x0916            ; return from CAMP_P06 on cancellation
+        ldx #camp_spell_cancel_pc            ; return from CAMP_P06 on cancellation
         stx pc
 camp_spell_redraw:
         jsr ansi_render

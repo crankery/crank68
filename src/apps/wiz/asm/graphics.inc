@@ -141,7 +141,7 @@ graphics_clear_rect:
         cmpa #20
         bne graphics_clear_combat
         ldx pc
-        cpx #0x065f             ; RUNNER_P11 clears the six party rows
+        cpx #party_clear_pc             ; RUNNER_P11 clears the six party rows
         bne graphics_clear_combat
         ldaa #1
         staa graphics_party_ready
@@ -257,15 +257,15 @@ graphics_find_enemies:
         cmpa #12
         bne graphics_enemy_found
         ldx pc
-        cpx #0x1706
+        cpx #combat_enemies_pc
         bne graphics_enemy_found
         ldx lex_parent
         ldx 12,x
         ldaa 5,x
-        adda #0x42              ; 30-byte frame offset plus 292-byte party group
+        adda #<(30+combat_group_size) ; frame offset plus party group
         staa graphics_enemy_group+1
         ldaa 4,x
-        adca #1
+        adca #>(30+combat_group_size)
         staa graphics_enemy_group
 graphics_enemy_found:
         rts
@@ -288,7 +288,7 @@ graphics_enemy_next:
         staa graphics_enemy_alive
         staa graphics_enemy_able
 graphics_enemy_count:
-        ldaa 20,x              ; first member at +8, status at member +12
+        ldaa 8+combat_member_status,x
         cmpa #5
         bcc graphics_enemy_member_done
         inc graphics_enemy_alive
@@ -296,7 +296,7 @@ graphics_enemy_count:
         bne graphics_enemy_member_done
         inc graphics_enemy_able
 graphics_enemy_member_done:
-        ldaa #14               ; seven words per member
+        ldaa #combat_member_size
 graphics_enemy_member_step:
         inx
         deca
@@ -306,10 +306,10 @@ graphics_enemy_member_step:
         jsr graphics_render_enemy_counts
 graphics_enemy_advance:
         ldaa graphics_enemy_ptr+1
-        adda #0x24
+        adda #<combat_group_size
         staa graphics_enemy_ptr+1
         ldaa graphics_enemy_ptr
-        adca #1
+        adca #>combat_group_size
         staa graphics_enemy_ptr
         inc graphics_enemy_row
         ldaa graphics_enemy_row

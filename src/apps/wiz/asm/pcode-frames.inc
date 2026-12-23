@@ -228,7 +228,7 @@ lookup_code11:
         ldx lookup_ptr
         bra lookup_slot
 lookup_1:
-        ldx #code1_base+3410-2
+        ldx #code1_base+seg1_size-2
 lookup_slot:
         stx lookup_ptr
         ldab proc
@@ -371,12 +371,12 @@ code_addr:
         cmpa #11
         bne code_addr_done
         ldaa address
-        adda #0x57              ; $8C00 immutable copy - $3500 data image
+        adda #>(code11_base-overlay_base)
         staa address
         bra code_addr_done
 code_addr_main:
         ldaa address
-        adda #0x4b              ; $7200 immutable copy - $2700 data image
+        adda #>(code1_base-seg1base)
         staa address
 code_addr_done:
         rts

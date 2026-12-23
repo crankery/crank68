@@ -5,7 +5,7 @@ maze_roster:
         beq maze_roster_return
         ldaa graphics_col
         psha
-        ldx #globals+146
+        ldx #globals+party_records
         stx graphics_live_record
         clr graphics_line_row
 maze_roster_next:

@@ -74,12 +74,17 @@ def carry_party_choice(fresh, previous):
     put_file_data(fresh, 'W68PARTY.DAT', choice)
 
 
+def roster_start(scenario):
+    return int.from_bytes(scenario[100:102], 'little') * 512
+
+
 def recover_roster(scenario):
     """Return saved characters to town and restore their health."""
     from cheat_party import RECORD_SIZE, ROSTER_SLOTS, SENTINEL, record_offset, record_name
 
+    roster = roster_start(scenario)
     for slot in range(ROSTER_SLOTS):
-        start = record_offset(slot)
+        start = record_offset(slot, roster)
         record = scenario[start:start + RECORD_SIZE]
         if not record_name(record) or (record[0x28] == 7 and record[1:14] == SENTINEL):
             continue
@@ -90,7 +95,7 @@ def recover_roster(scenario):
         scenario[start:start + RECORD_SIZE] = record
 
 
-def prepare_party(image, package, *, recover=False):
+def prepare_party(image, package, *, recover=False, edition=1):
     """Build a Castle startup state from the saved ordered roster slots."""
     from cheat_party import RECORD_SIZE, ROSTER_SLOTS, record_offset, record_name
 
@@ -100,12 +105,20 @@ def prepare_party(image, package, *, recover=False):
     if count > 6 or len(requested) != count or len(set(requested)) != count or any(
             slot >= ROSTER_SLOTS for slot in requested):
         raise ValueError('Invalid saved party in W68PARTY.DAT')
-    state = bytearray(file_data(package, 'W680.DAT')[:3438])
+    global_size, slots_start, records_start = (
+        (3450, 146, 158) if edition == 2 else (3438, 134, 146))
+    state = bytearray(file_data(package, 'W680.DAT')[:global_size])
     scenario = bytearray(file_data(image, 'W68SCEN.DAT'))
+    roster = roster_start(scenario)
+
+    def roster_record(slot):
+        start = record_offset(slot, roster)
+        return scenario[start:start + RECORD_SIZE]
+
     if recover:
         recover_roster(scenario)
     slots = [slot for slot in requested
-             if (record := scenario[record_offset(slot):record_offset(slot) + RECORD_SIZE])
+             if (record := roster_record(slot))
              and record_name(record) and record[0x28] != 7]
     count = len(slots)
     if slots != requested:
@@ -114,39 +127,40 @@ def prepare_party(image, package, *, recover=False):
     state[4:6] = count.to_bytes(2, 'little')
     state[10:12] = count.to_bytes(2, 'little')
     for member, slot in enumerate(slots):
-        start = record_offset(slot)
-        record = bytearray(scenario[start:start + RECORD_SIZE])
+        start = record_offset(slot, roster)
+        record = roster_record(slot)
         record[0x20] = 1
         scenario[start:start + RECORD_SIZE] = record
-        state[134 + 2 * member:136 + 2 * member] = slot.to_bytes(2, 'little')
-        state[146 + RECORD_SIZE * member:146 + RECORD_SIZE * (member + 1)] = record
+        slot_pos = slots_start + 2 * member
+        record_pos = records_start + RECORD_SIZE * member
+        state[slot_pos:slot_pos + 2] = slot.to_bytes(2, 'little')
+        state[record_pos:record_pos + RECORD_SIZE] = record
     put_file_data(image, 'W680.DAT', state)
     put_file_data(image, 'W68SCEN.DAT', scenario)
-    return [record_name(scenario[record_offset(slot):record_offset(slot) + RECORD_SIZE])
-            for slot in slots]
+    return [record_name(roster_record(slot)) for slot in slots]
 
-def current_session_path(root):
-    source = root / 'build/wiz-test.dsk'
+def current_session_path(root, edition=1):
+    build = root / ('build/ii' if edition == 2 else 'build')
+    source = build / 'wiz-test.dsk'
     digest = sha256(source.read_bytes()).hexdigest()[:12]
-    return root / 'build' / f'wiz-session-{digest}.dsk'
+    return build / f'wiz-session-{digest}.dsk'
 
 def main():
     root = Path(__file__).resolve().parents[1]
-    source = root / 'build/wiz-test.dsk'
-    package = source.read_bytes()
-    session = current_session_path(root)
-
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--scenario', type=int, choices=(1, 2), default=1)
     parser.add_argument('--ensure', action='store_true', help='create this session if needed')
     parser.add_argument('--prepare', action='store_true',
                         help='restore the saved party into the Castle startup state')
     parser.add_argument('--recover', action='store_true',
                         help='heal all roster characters and restore the saved party at the Castle')
     args = parser.parse_args()
+    session = current_session_path(root, args.scenario)
+    package = (session.parent / 'wiz-test.dsk').read_bytes()
     prepare = args.prepare or args.recover
     if (args.ensure or prepare) and not session.exists():
         fresh = bytearray(package)
-        previous = sorted((path for path in (root / 'build').glob('wiz-session-*.dsk')
+        previous = sorted((path for path in session.parent.glob('wiz-session-*.dsk')
                            if path != session), key=lambda path: path.stat().st_mtime,
                           reverse=True)
         if previous:
@@ -160,7 +174,7 @@ def main():
     if prepare:
         original = session.read_bytes()
         prepared = bytearray(original)
-        names = prepare_party(prepared, package, recover=args.recover)
+        names = prepare_party(prepared, package, recover=args.recover, edition=args.scenario)
         if prepared != original:
             temporary = session.with_suffix('.dsk.tmp')
             temporary.write_bytes(prepared)

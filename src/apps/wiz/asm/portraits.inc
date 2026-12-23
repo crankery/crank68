@@ -26,7 +26,7 @@ graphics_combat_pane:
 ; CINIT_P02 and REWARDS_P02 display the fetched Apple picture. WIZARDRY_P03
 ; records its two-block page in global 4 and returns offset 0 or 512, the
 ; drawing routine's first parameter. The scenario header gives the start
-; of the picture table (global 749).
+; of the picture table.
 portrait_select:
         cmpa #11
         beq portrait_check_proc
@@ -43,7 +43,7 @@ portrait_check_proc:
         ldab 1,x
         lsrb
         ldaa globals+6
-        suba globals+1496
+        suba globals+portrait_table
         aba
         staa portrait_id
 portrait_select_done:
@@ -164,9 +164,9 @@ location_rooms: .ascii "NLREI"  ; INN, TEMPLE, TAVERN, MARKET, EXIT
 ; The town character inspector uses -1 instead of zero for its level.
 ; Both mean there is no active dungeon level to show.
 ansi_dungeon_level:
-        tst globals+47
+        tst globals+maze_level+1
         bne ansi_level_town
-        ldaa globals+46
+        ldaa globals+maze_level
         rts
 ansi_level_town:
         clra

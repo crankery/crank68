@@ -3,12 +3,12 @@ scenario_seek_read:
         tst scenario_block
         bne scenario_seek_start
         ldaa scenario_block+1
-        cmpa #0xd9
+        cmpa #item_block
         bne scenario_seek_second
         ldx #item_page_first
         bra scenario_seek_start
 scenario_seek_second:
-        cmpa #0xdb
+        cmpa #item_block+2
         bne scenario_seek_start
         ldx #item_page_second
 scenario_seek_start:

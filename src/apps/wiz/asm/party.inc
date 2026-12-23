@@ -1,6 +1,6 @@
-; Segment 1 occupies $2700..$3451. Keep party bookkeeping in the gap before
-; the demand-loaded overlay at $3500, so the main command stays below $2700.
-        .org 0x3452
+; Wizardry I uses the gap before the overlay. Wizardry II uses the space
+; freed by keeping segment 1 at its original load address.
+        .org party_bank
 party_maintain:
         ldaa 0,x
         staa party_caller_sid
@@ -52,7 +52,7 @@ party_after_return:
         cmpa #1
         bne party_return_continue
         ldx pc
-        cpx #0x0784
+        cpx #training_return_pc
         bne party_return_continue
         ldaa party_saved
         staa globals+4
@@ -63,7 +63,7 @@ party_return_continue:
 party_pack:
         ldaa globals+4
         staa party_buffer
-        ldx #globals+134
+        ldx #globals+party_slots
         stx party_src
         ldx #party_buffer+1
         stx party_dst

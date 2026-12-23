@@ -46,9 +46,9 @@ PARTY = (
 )
 
 
-def record_offset(slot: int) -> int:
+def record_offset(slot: int, roster_start: int = ROSTER_START) -> int:
     # The scenario stores four 208-byte characters in each 1024-byte group.
-    return ROSTER_START + (slot // 4) * 1024 + (slot % 4) * RECORD_SIZE
+    return roster_start + (slot // 4) * 1024 + (slot % 4) * RECORD_SIZE
 
 
 def record_name(record: bytes) -> str:

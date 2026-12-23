@@ -65,16 +65,16 @@ ansi_maze_footer:
         ldx #ansi_controls
         jsr emit_text
         ; These are the same signed counters RUNNER uses for LIGHT and PROTECT.
-        ldaa globals+29         ; global 15, MILWA or LOMILWA
+        ldaa globals+light_counter+1
         bmi ansi_maze_protect
-        oraa globals+28
+        oraa globals+light_counter
         beq ansi_maze_protect
         ldx #ansi_light_text
         jsr emit_text
 ansi_maze_protect:
-        ldaa globals+31         ; global 16, MAPORFIC
+        ldaa globals+protection_counter+1
         bmi ansi_maze_footer_done
-        oraa globals+30
+        oraa globals+protection_counter
         beq ansi_maze_footer_done
         ldx #ansi_protect_text
         jsr emit_text

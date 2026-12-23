@@ -7,7 +7,7 @@ xjp_extended:
         ldaa pc+1
         anda #1
         beq xjp_aligned
-        inc pc+1
+        jsr fetch                 ; consume padding, including across a page boundary
 xjp_aligned:
         jsr fetch
         staa case_low
@@ -154,8 +154,7 @@ runtime_compare11:
         clr value+1
         jmp push_loop
 
-; The immutable copy of segment 1 occupies $7200..$7F51. Use its remaining
-; bytes for the combat view, clear of the maze grid at $8000.
+; Keep the combat view below the maze grid at $8000 and above guest code.
 ansi_encounter_title:
         ldaa #10
         ldab #54
@@ -206,7 +205,7 @@ combat_capture_actor:
         cmpa #12
         bne combat_capture_done
         ldx pc
-        cpx #0x0828            ; CUTIL_P02 prints the acting character here
+        cpx #combat_actor_pc            ; CUTIL_P02 prints the acting character here
         bne combat_capture_done
         ldx vm_sp
         dex

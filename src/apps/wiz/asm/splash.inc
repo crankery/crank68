@@ -36,6 +36,13 @@ splash_footer:
         jsr ansi_pos
         ldx #splash_port_credit
         jsr emit_text
+        .ifdef WIZARDRY_II
+        ldaa #23
+        ldab #30
+        jsr ansi_pos
+        ldx #splash_scenario_title
+        jsr emit_text
+        .endif
         ldaa #24
         ldab #30
         jsr ansi_pos
@@ -51,6 +58,10 @@ splash_port_credit: .ascii "Motorola 6800 Flex 2 Version by Dave Hamilton 2026"
         .byte 4
 splash_prompt: .ascii "Press any key to enter"
         .byte 4
+        .ifdef WIZARDRY_II
+splash_scenario_title: .ascii "The Knight of Diamonds"
+        .byte 4
+        .endif
 splash_art:
         .incbin "assets/splash.txt"
 splash_art_end:

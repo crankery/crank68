@@ -4,8 +4,10 @@ FLEX := ../../os/flex2
 C68BIOS := ../../hw/roms/c68bios
 BIOS_ROM := $(C68BIOS)/c68.rom
 GALLERY := assets/W68-Gallery
+WIZARDRY_II_DISKS := W68/disks/wizardry-ii/Boot.dsk W68/disks/wizardry-ii/Scenario.dsk
+GALLERY_FILES := $(wildcard $(GALLERY)/[0-9][0-9]-*.txt) $(GALLERY)
 
-.PHONY: all test market training fighter dungeon forward encounter party-test hgr-store ansi probe run run-tcp clean
+.PHONY: all test market training fighter dungeon forward encounter party-test hgr-store ansi probe run run-tcp wizardry-ii test-ii run-ii run-ii-tcp clean
 TCP_PORT ?= 6800
 TRACE ?= 0
 EMU_TRACE = $(if $(filter 1,$(TRACE)),--trace,)
@@ -19,8 +21,20 @@ build/w68.bin: w68.s $(wildcard asm/*.inc) assets/splash.txt build/spell-transla
 	mkdir -p build
 	$(VASM) -maxerrors=0 -Fbin -L build/w68.lst -o $@ $<
 
-build/wiz-test.dsk: build/w68.bin $(wildcard W68/extracted/*.bin) W68/extracted/WIZARDRY.CODE W68/extracted/SCENARIO.DATA W68/extracted/SCENARIO.MESGS scripts/package.py scripts/pack_message_text.py scripts/extract_display_text.py W68/wizdis.py $(wildcard $(GALLERY)/[0-9][0-9]-*.txt) $(GALLERY)
+build/wiz-test.dsk: build/w68.bin $(wildcard W68/extracted/*.bin) W68/extracted/WIZARDRY.CODE W68/extracted/SCENARIO.DATA W68/extracted/SCENARIO.MESGS scripts/package.py scripts/pack_message_text.py scripts/extract_display_text.py W68/wizdis.py $(GALLERY_FILES)
 	python3 scripts/package.py
+
+wizardry-ii: build/ii/wiz-test.dsk
+
+build/ii/w68.bin: w68.s $(wildcard asm/*.inc) assets/splash.txt build/spell-translations.inc
+	mkdir -p build/ii
+	$(VASM) -D WIZARDRY_II=1 -maxerrors=0 -Fbin -L build/ii/w68.lst -o $@ $<
+
+build/ii/wiz-test.dsk: build/ii/w68.bin $(WIZARDRY_II_DISKS) scripts/package.py W68/w68.py W68/wizdisk.py W68/wizdis.py $(GALLERY_FILES)
+	python3 scripts/package.py --scenario 2
+
+test-ii: wizardry-ii build/prompt-test
+	python3 tests/verify_wizardry_ii.py
 
 build/prompt-test: tests/prompt_test.cpp build/w68.bin
 	c++ -std=c++17 -O2 -I$(EMU)/src tests/prompt_test.cpp $(wildcard $(EMU)/src/cpu/*.cpp) $(wildcard $(EMU)/src/gen/*.g.cpp) $(EMU)/src/util/symbols.cpp $(EMU)/src/util/logging.cpp $(EMU)/src/util/logBuffer.cpp -o $@
@@ -96,6 +110,15 @@ run-tcp: build/wiz-test.dsk $(BIOS_ROM)
 	python3 scripts/session.py --recover
 	$(EMU)/build/bin/emu --load $(BIOS_ROM)@E000 --sram-image $(shell python3 scripts/session.py) --tcp-console $(TCP_PORT) $(EMU_TRACE)
 
+run-ii: wizardry-ii $(BIOS_ROM)
+	image=$$(python3 scripts/session.py --scenario 2 --prepare) && $(EMU)/build/bin/emu --load $(BIOS_ROM)@E000 --sram-image "$$image" $(EMU_TRACE)
+
+run-ii-tcp: wizardry-ii $(BIOS_ROM)
+	image=$$(python3 scripts/session.py --scenario 2 --prepare) && $(EMU)/build/bin/emu --load $(BIOS_ROM)@E000 --sram-image "$$image" --tcp-console $(TCP_PORT) $(EMU_TRACE)
+
 clean:
-	@if [ -d build ]; then find build -mindepth 1 -maxdepth 1 ! -name '*.dsk' -exec rm -rf {} +; fi
+	@for dir in build build/ii; do \
+	    if [ -d "$$dir" ]; then find "$$dir" -mindepth 1 -maxdepth 1 ! -name '*.dsk' ! -name ii -exec rm -rf {} +; fi; \
+	done
 	rm -f build/flex2.dsk build/wiz-test.dsk build/party-test.dsk build/party-restart-test.dsk build/explore-disk.dsk build/explore-ansi-disk.dsk
+	rm -f build/ii/flex2.dsk build/ii/wiz-test.dsk build/ii/explore-disk.dsk build/ii/explore-ansi-disk.dsk build/ii/party-test.dsk

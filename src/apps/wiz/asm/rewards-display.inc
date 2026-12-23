@@ -1,6 +1,5 @@
-; Native chest and reward display loaded with REWARDS. Leave room below
-; this entry point for the native RUNNER renderer in the command image.
-        .org 0x4f20
+; Native chest and reward display. Resident in Wizardry II.
+        .org rewards_bank
 reward_overlay_start:
 rewards_render:
         ldaa party_caller_sid

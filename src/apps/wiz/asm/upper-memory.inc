@@ -15,7 +15,7 @@ runtime_check_leave:
         cmpa #1
         bne runtime_leave_other
         ldx pc
-        cpx #0x0822
+        cpx #leave_return_pc
         bne runtime_leave_other
         tst ansi_mode
         beq return_to_flex

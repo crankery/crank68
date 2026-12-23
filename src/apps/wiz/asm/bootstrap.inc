@@ -1,7 +1,7 @@
 ; UTILITIE_P24 has only two coordinate parameters and recurses over a
 ; 20-by-20 map. Keep three bytes per recursive return in the inactive CINIT
 ; code buffer. The overlay loader refills that buffer before CINIT runs.
-        .org 0x0200
+        .org bootstrap_bank
 flood_call:
         ldaa sid
         cmpa #7
@@ -27,7 +27,7 @@ flood_call:
         inx
         inx
         stx flood_sp
-        ldx #0x0e58             ; UTILITIE_P24 entry
+        ldx #flood_entry             ; UTILITIE_P24 entry
         stx pc
         jsr copy_params
         jmp vm_step
@@ -45,10 +45,17 @@ flood_return:
         dex
         dex
         stx flood_sp
-        ldaa #0x0e              ; all four recursive continuation PCs
-        staa pc
         ldaa 0,x
         staa pc+1
+        ldab #0x0e
+        .ifdef WIZARDRY_II
+        ; $0DC4, $0DD9 and $0DEE have bit 7 set in the low byte. $0E03 does not.
+        tsta
+        bpl flood_page_ready
+        decb
+flood_page_ready:
+        .endif
+        stab pc
         ldaa 1,x
         ldab 2,x
         ldx base
@@ -62,21 +69,21 @@ flood_regular_return:
         jmp return_decoded
 flood_sp: .word code11_base
 
-; RUNNER_P20 sends the direction as a separate string before the prompt.
+; The stairs procedure sends the direction as a separate string before the prompt.
 stairs_capture:
         ldaa sid
         cmpa #20
         bne stairs_text
         ldaa proc
-        cmpa #20
+        cmpa #stairs_proc
         bne stairs_text
         ldx pc
-        cpx #0x08e7             ; just printed UP.
+        cpx #stairs_up_pc             ; just printed UP.
         bne stairs_check_down
         clr stairs_descending
         bra stairs_text
 stairs_check_down:
-        cpx #0x08f4             ; just printed DOWN.
+        cpx #stairs_down_pc             ; just printed DOWN.
         bne stairs_text
         ldaa #1
         staa stairs_descending
@@ -151,23 +158,25 @@ frame_init_loop:
         staa call_sid
         ldx #seg1base
         stx load_dest
-        ldx #3410
+        ldx #seg1_size
         stx load_left
         jsr load_segment
         bcc start_loaded
         jmp startup_failed
 start_loaded:
+        .ifndef WIZARDRY_II
         ldx #seg1base
         stx code_copy_src
         ldx #code1_base
         stx code_copy_dst
-        ldx #3410
+        ldx #seg1_size
         stx code_copy_left
         jsr copy_code
+        .endif
         ; Guest global frame and the first two consumed parameter words.
         ldx #globals
         stx base
-        ldx #globals+3438
+        ldx #globals+global_size
         stx frame_next
         ldx #eval_area
         stx vm_sp
@@ -186,13 +195,13 @@ start_loaded:
         clr call_sid
         ldx #globals
         stx load_dest
-        ldx #3438
+        ldx #global_size
         stx load_left
         jsr load_segment
         bcs startup_failed
         ldx load_dest
         stx frame_next
-        ldx #0x076a
+        ldx #fixture_pc
         stx pc
         bra entry_ready
 normal_entry:

@@ -28,17 +28,17 @@ spell_check_combat:
         cmpa #11
         bne spell_regular_call
         ldx pc
-        cpx #0x05a8
+        cpx #combat_spell_pc
         beq spell_picker
 spell_regular_call:
         jmp call_regular
 
 spell_picker:
-        ldx lex_parent          ; CUTIL_P02 local 8 is the zero-based actor
+        ldx lex_parent          ; CUTIL_P02 owns the zero-based actor
         ldx 4,x
-        ldab 14,x
+        ldab combat_spell_actor,x
 spell_actor_start:
-        ldx #globals+146
+        ldx #globals+party_records
         stx spell_record
 spell_actor_seek:
         tstb
