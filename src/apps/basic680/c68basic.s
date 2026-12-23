@@ -1,10 +1,11 @@
 ; c68basic.asm
-; from the disassembly of the mits_raw_bin.srec
+; from the disassembly of mits_raw_bin.srec
+; The default target runs under FLEX. BASIC_ROM selects the standalone target.
 
-; monitor routines - C68 mikbug2 addresses
-
+        ifd BASIC_ROM
 acias   equ     $e010
 aciad   equ     $e011
+        endif
 
 ; Missing referenced labels:
 
@@ -76,7 +77,6 @@ MC62C   EQU     $C62C
 MDE9E   EQU     $DE9E
 ME47F   EQU     $E47F
 MEA60   EQU     $EA60
-MF002   EQU     $F002
 MF600   EQU     $F600
 MFC18   EQU     $FC18
 MFFFF   EQU     $FFFF
@@ -450,7 +450,11 @@ Z02EA   CLRA
         ADCA    M0080
 ;       ; fallthrough
 
+        ifd BASIC_ROM
 Z02F0   ADDB    #$26
+        else
+Z02F0   ADDB    #$C0                    ; leave room for FLEX calls
+        endif
         ADCA    #$00
         BCS     Z0311
         STS     stktmp
@@ -471,7 +475,11 @@ Z0306   ADDB    M0072
         RTS
 
 Z0311   LDAB    #$0C
+        ifd BASIC_ROM
 Z0313   JSR     READY
+        else
+Z0313   JSR     fb_error_ready
+        endif
         CLR     M0111
         JSR     Z0834
         JSR     Z0893
@@ -492,7 +500,11 @@ Z033C   CLR     M0111
         JSR     x0112
 Z0345   LDAA    #$2C
         STAA    M000F
+        ifd BASIC_ROM
         JSR     Z03EC
+        else
+        JSR     fb_editor
+        endif
         STX     M00C8
         JSR     >Z00BF
         BEQ     Z0345
@@ -560,7 +572,11 @@ Z03C2   JSR     Z04EE
 Z03C7   LDAA    0,X
         ORAA    $01,X
         BNE     Z03D0
+        ifd BASIC_ROM
         JMP     Z0345
+        else
+        JMP     fb_edit_done
+        endif
 Z03D0   STX     M00D8
         INX
         INX
@@ -571,27 +587,45 @@ Z03D6   INX
         BNE     Z03D6
         INX
         JMP     >Z00D7
+        ifd BASIC_ROM
 Z03DF   JSR     OUTDO
         DEX
         DECB
         BNE     Z03F1
+        else
+Z03DF   JMP     fb_backspace
+        rept 4
+        NOP
+        endr
+        endif
 Z03E6   JSR     OUTDO
         JSR     Z0834
 Z03EC   LDX     #M0010
         LDAB    #$01
 Z03F1   BSR     Z041E
+        ifd BASIC_ROM
         CMPA    #$07
         BEQ     Z040B
+        else
+        CMPA    #$7F
+        BEQ     Z03DF
+        endif
         CMPA    #$0D
         BEQ     Z041B
         CMPA    #$20
         BCS     Z03F1
+        ifd BASIC_ROM
         CMPA    #$7D
         BCC     Z03F1
         CMPA    #$40
         BEQ     Z03E6
         CMPA    #$5F
         BEQ     Z03DF
+        else
+        rept 12
+        NOP
+        endr
+        endif
 Z040B   STAA    0,X
         CMPB    #$48
         BCC     Z0414
@@ -602,16 +636,28 @@ Z040B   STAA    0,X
         BRA     Z03F1
 Z041B   JMP     Z082F
 Z041E   PSHB
-        JSR     INCH                     ; Read char into A (in monitor)
+        JSR     INCH                     ; read a console character into B
         TBA
         PULB
         ANDA    #$7F
+        ifd BASIC_ROM
         CMPA    #$0F
         BNE     Z042D
         COM     M0111
 Z042D   RTS
+        else
+        JMP     fb_input_char
+        rept 4
+        NOP
+        endr
+Z042D   RTS
+        endif
 Z042E   CLR     >M005D
+        ifd BASIC_ROM
         DEC     >M00C9
+        else
+        JSR     fb_previous_text
+        endif
         LDX     #M000F
         STX     STRNG2
         STS     stktmp
@@ -640,8 +686,13 @@ Z0461   LDX     #M015B
         LDS     M00C8
         CLRB
 Z0467   INX
+        ifd BASIC_ROM
 Z0468   PULA
         CMPA    #$20
+        else
+Z0468   JMP     fb_match_char
+        endif
+fb_match_space
         BEQ     Z0468
         SUBA    0,X
         BEQ     Z0467
@@ -654,8 +705,14 @@ Z0479   STS     M00C8
         LDAA    M005F
         TAP
         INX
+        ifd BASIC_ROM
         STX     STRNG2
         STAB    0,X
+        else
+        JMP     fb_store_token
+        NOP
+        endif
+fb_token_stored
         BEQ     Z04B6
         SUBB    #$3A
         BEQ     Z048F
@@ -672,18 +729,34 @@ Z049A   PULB
         BEQ     Z0479
         CMPB    ENDCHR
         BEQ     Z0479
+        ifd BASIC_ROM
 Z04A2   INX
         STAB    0,X
         BRA     Z049A
+        else
+Z04A2   JMP     fb_store_literal
+        NOP
+        NOP
+        endif
 Z04A7   LDS     M00C8
         INCB
 Z04AA   LDAA    0,X
         INX
         BPL     Z04AA
+        ifd BASIC_ROM
         LDAA    0,X
         BNE     Z0468
+        else
+        JMP     fb_token_next
+        NOP
+        endif
+fb_token_end
+        ifd BASIC_ROM
         PULB
         BRA     Z0477
+        else
+        JMP     fb_token_literal
+        endif
 Z04B6   STAB    $01,X
         STAB    $02,X
         LDAB    M00BE
@@ -744,9 +817,17 @@ READY   LDX     #M0065
 Z051F   LDAA    0,X
         ORAA    $01,X
         BNE     Z0528
+        ifd BASIC_ROM
         JMP     Z033C
 Z0528   JSR     Z0618
         JSR     Z0834
+        else
+        JMP     fb_list_done
+Z0528   JSR     fb_list_line
+        NOP
+        NOP
+        NOP
+        endif
         LDAA    $02,X
         LDAB    $03,X
         INX
@@ -765,7 +846,11 @@ Z053F   JSR     OUTDO
         BPL     Z053F
         SUBA    #$7F
         STX     M0071
+        ifd BASIC_ROM
         LDX     #RESLST
+        else
+        JSR     fb_list_keyword
+        endif
 Z0551   DECA
         BEQ     Z055B
 Z0554   LDAB    0,X
@@ -852,8 +937,14 @@ Z05F6   BEQ     Z0663
 Z05F8   SUBA    #$80
         BCC     Z05FF
         JMP     Z0791
+        ifd BASIC_ROM
 Z05FF   CMPA    #$1A
         BCC     Z05D6
+        else
+Z05FF   JMP     fb_dispatch
+        NOP
+        endif
+fb_native_dispatch
         ASLA
         TAB
         LDX     #M0234
@@ -865,15 +956,12 @@ Z0612   LDX     M007A
         DEX
 Z0615   STX     M0096
 Z0617   RTS
-Z0618   JSR     POLCAT                   ; Poll input; carry set if char avail (in monitor)
+Z0618   JSR     POLCAT                   ; carry set if a console character is ready
         BCC     Z0617
         JSR     Z041E
-        PSHA
-        LDAA    MF002
-        ANDA    #$02
-        PULA
-        BEQ     Z062B
-        LDAA    #$03
+        rept 11                         ; former Altair monitor input check
+        NOP
+        endr
 Z062B   CMPA    #$03
         SEC
         BNE     Z0663
@@ -925,7 +1013,11 @@ Z0672   JMP     Z0D4C
         LDX     M0082
         STAA    M0082
         STAB    M0083
+        ifd BASIC_ROM
         SUBB    #$28
+        else
+        SUBB    #$C2
+        endif
         SBCA    #$00
         BCS     Z069B
         SUBB    M007D
@@ -1206,7 +1298,12 @@ STRPR2  DECB
 ;  
 OUTSPC  LDAA    #$20
         CPX     #M863F
+        ifd BASIC_ROM
 OUTDO   TST     M0111
+        else
+OUTDO   JMP     fb_outdo
+        endif
+fb_console_output
         BNE     Z08B1
         PSHA
         CMPA    #$20
@@ -1220,7 +1317,7 @@ Z08A7   INCA
 Z08AA   PULA
         PSHB
         TAB
-        JSR     OUTCH                    ; Output char in B (in monitor)
+        JSR     OUTCH                    ; output the character in B
         PULB
 Z08B1   RTS
         SWI
@@ -1528,7 +1625,11 @@ Z0AEB   CLR     >M005C
 Z0AEE   BSR     Z0B46
         BCC     Z0AF5
 Z0AF2   JMP     Z1526
+        ifd BASIC_ROM
 Z0AF5   JSR     Z0C85
+        else
+Z0AF5   JSR     fb_atom
+        endif
         BCC     Z0B56
         CMPA    #$2E
         BEQ     Z0AF2
@@ -3365,17 +3466,24 @@ Z18CD   INX
         FCB     $00
         FCB     $00
 M18F2   FCB     $00
+        ifd BASIC_ROM
 Z18F3   LDX     #AUTTXT-1
         JSR     STROUT
+        endif
 
 INIT    LDX     #MFFFF
         STX     M008A
+        ifd BASIC_ROM
         LDS     #M1B1B
+        else
+        LDS     FLEX_MEMEND
+        endif
         STS     M0082
         CLR     M0111
         JSR     Z0834
         LDX     #M0065
         STX     TEMPPT
+        ifd BASIC_ROM
         LDX     #MEMORY-1
         JSR     STROUT
         JSR     Z08F9
@@ -3426,6 +3534,15 @@ Z196B   SUBA    #$0E
         ADDA    M000C
         STAA    M000D
         BRA     Z1980
+        else
+        LDX     FLEX_MEMEND
+        CPX     #fb_program+$200
+        BGE     .memory_ready
+        JMP     fb_memory_small
+.memory_ready
+        STX     M0088
+        STX     M0084
+        endif
 Z1978   LDAA    #$48
         STAA    M000C
         LDAA    #$38
@@ -3438,6 +3555,7 @@ Z1980   LDAB    #$CE
 Z198A   JMP     Z0311
 Z198D   STAA    M0082
         STAB    M0083
+        ifd BASIC_ROM
 Z1991   LDX     #FNS-1
         JSR     STROUT
         JSR     Z08F9
@@ -3462,17 +3580,29 @@ Z19AE   LDX     #Z0D4C
         LDX     #M1812
 Z19CA   CLRA
         STAA    0,X
+        else
+        LDX     #LASTWR                 ; keep all trig function vectors
+        CLR     0,X
+        endif
         INX
         STX     M007A
         LDX     M0082
+        ifd BASIC_ROM
         BMI     Z19D9
         CPX     #M1B1B
         BMI     Z198A
+        endif
 Z19D9   STX     M0082
         LDAA    M007A
         LDAB    M007B
         JSR     Z02F0
+        ifd BASIC_ROM
         JSR     Z0834
+        else
+        JSR     fb_clear_screen
+        endif
+        LDX     #BANNER-1
+        JSR     STROUT
         LDAB    M0083
         SUBB    M007B
         LDAA    M0082
@@ -3492,6 +3622,7 @@ Z19D9   STX     M0082
 
 ; mits used B rather than A
 ; don't use the stack for temporary store, just wipe out A.
+        ifd BASIC_ROM
 OUTCH           tba
 OUTCHW          ldab acias
                 asrb
@@ -3515,8 +3646,18 @@ POLCAT  ldab    acias
         asrb
         rts
 
+        else
+OUTCH   TBA
+        ANDA    #$7F
+        JMP     FLEX_OUT
+INCH    JSR     C68_RAW_IN              ; input without FLEX's command echo
+        TAB
+        RTS
+POLCAT  JMP     C68_POLL
+        endif
+
 ; Strings used by INIT routine
-; XXX Both high-byte and \000 terminated?
+        ifd BASIC_ROM
 FNS     FCC     "WANT SIN-COS-TAN-AT"
         FCB     'N'|$80,$00               ; 'N''|$80, \000  
 AUTTXT  FCB     $0D,$0A,$0C
@@ -3524,12 +3665,1389 @@ AUTTXT  FCB     $0D,$0A,$0C
         FCB     '.'|$80,$0d,$0a,$00       ; '.'|$80, \000
 TTYWID  FCC     "TERMINAL WIDT"
         FCB     'H'|$80,$00               ; 'H''|$80, \000
-WORDS   FCC     " BYTES FRE"
-        FCB     'E'|$80,$0D,$0A,$0D,$0A
-        FCC     "MITS ALTAIR 680 BASIC VERSION 1.1 REV 3."
-        FCB     '2'|$80,$0D,$0A
+        endif
+BANNER  FCC     "C68 BASIC VERSION 1.0"
+        FCB     $0D,$0A
+        FCC     "PORTED FROM MITS ALTAIR 680 BASIC 1.1 REV 3.2"
+        FCB     $0D,$0A
         FCC     "COPYRIGHT 1976 BY MITS INC"
-        FCB     '.'|$80,$0D,$0A,$00
+        FCB     $0D,$0A
+        FCC     "C68 PORT D. HAMILTON 2026"
+        FCB     $0D,$0A,$00
+WORDS   FCC     " BYTES FREE"
+        FCB     $0D,$0A,$00
+        ifd BASIC_ROM
 MEMORY  FCC     "MEMORY SIZ"
         FCB     'E'|$80,$00
 LASTWR  FCB     $00
+        else
+; FLEX extensions follow the original interpreter so the historical vectors
+; and absolute references in the disassembly retain their addresses.
+
+C68_RAW_IN      equ     $BF00
+C68_POLL        equ     $BF2A
+FLEX_WARM       equ     $AD03
+FLEX_OUT        equ     $AD0F
+FLEX_GETFIL     equ     $AD2D
+FLEX_RPTERR     equ     $AD3F
+FLEX_LINPTR     equ     $AC14
+FLEX_LAST       equ     $AC11
+FLEX_MEMEND     equ     $AC2B
+FLEX_FMS        equ     $B406
+FMS_READ        equ     1
+FMS_WRITE       equ     2
+FMS_CLOSE       equ     4
+FMS_DELETE      equ     12
+FMS_RENAME      equ     13
+FMS_EXISTS      equ     3
+FMS_EOF         equ     8
+FCB_SIZE        equ     320
+FB_CACHE        equ     0         ; 0 empty, 1 byte cached, 2 at EOF
+FB_CHAR         equ     1
+FB_CR           equ     2       ; suppress LF after CR
+FB_COLUMN       equ     3
+FB_FILES        equ     4
+FB_FIRST_TOKEN  equ     $C2               ; immediately after MID$
+FB_LINE_TOKEN   equ     FB_FIRST_TOKEN+7
+FB_EOF_TOKEN    equ     FB_FIRST_TOKEN+8
+FB_TEXT_MAX     equ     255                ; source before tokenization
+
+fb_keywords
+        FCB     'S','Y','S','T','E','M'|$80
+        FCB     'L','O','A','D'|$80
+        FCB     'S','A','V','E'|$80
+        FCB     'O','P','E','N'|$80
+        FCB     'C','L','O','S','E'|$80
+        FCB     'K','I','L','L'|$80
+        FCB     'W','R','I','T','E'|$80
+        FCB     'L','I','N','E','I','N','P','U','T'|$80
+        FCB     'E','O','F'|$80
+        FCB     0
+
+; The tokenizer temporarily uses the input line as its stack.
+fb_token_next
+        TST     0,X
+        BNE     fb_token_try
+        CMPB    #FB_FIRST_TOKEN-$80
+        BNE     fb_token_none
+        LDX     #fb_keywords
+fb_token_try
+        JMP     Z0468
+fb_token_none
+        JMP     fb_token_end
+fb_store_token
+        CPX     #CHARAC
+        BEQ     fb_token_too_long
+        STX     STRNG2
+        STAB    0,X
+        JMP     fb_token_stored
+fb_store_literal
+        INX
+        CPX     #CHARAC
+        BEQ     fb_literal_too_long
+        STAB    0,X
+        JMP     Z049A
+fb_literal_too_long
+        LDS     stktmp
+        LDAA    M005F
+        TAP
+fb_token_too_long
+        JMP     Z0B49
+
+fb_list_keyword
+        CMPA    #FB_FIRST_TOKEN-$7F
+        BCS     fb_list_original
+        CMPA    #FB_LINE_TOKEN-$7F
+        BEQ     fb_list_line_input
+        SUBA    #FB_FIRST_TOKEN-$80
+        LDX     #fb_keywords
+        RTS
+fb_list_line_input
+        LDAA    #1
+        LDX     #fb_line_input_text
+        RTS
+fb_line_input_text
+        FCC     "LINE INPU"
+        FCB     'T'|$80
+fb_list_original
+        LDX     #RESLST
+        RTS
+
+fb_dispatch
+        CMPA    #$15                    ; PRINT
+        BEQ     fb_print
+        CMPA    #$04                    ; INPUT
+        BNE     .check_run
+        JMP     fb_input
+.check_run
+        CMPA    #$09                    ; RUN
+        BEQ     fb_run
+        CMPA    #$19                    ; NEW
+        BEQ     fb_new
+        CMPA    #$1A
+        BCC     fb_dispatch_extended
+        JMP     fb_native_dispatch
+fb_dispatch_extended
+        SUBA    #FB_FIRST_TOKEN-$80
+        CMPA    #8
+        BCC     fb_syntax
+        ASLA
+        TAB
+        LDX     #fb_statements
+        JSR     Z0303
+        LDX     0,X
+        JSR     >Z00BF
+        JMP     0,X
+fb_statements
+        FDB     fb_system,fb_load,fb_save,fb_open
+        FDB     fb_close,fb_kill,fb_write,fb_line_input
+fb_syntax
+        JMP     Z0B49
+fb_value
+        JMP     Z0D4C
+
+fb_new
+        JSR     >Z00BF
+        JSR     fb_require_end
+        JSR     fb_close_all
+        JMP     Z04E4
+fb_run
+        JSR     >Z00BF
+        CMPA    #$22
+        BNE     fb_run_native
+        INC     fb_autorun
+        JMP     fb_load_begin
+fb_run_native
+        JSR     fb_close_all
+        JSR     >Z00C7
+        JMP     $06A3
+fb_system
+        JSR     fb_require_end
+        JSR     fb_close_all
+        JMP     FLEX_WARM
+fb_require_end
+        TSTA
+        BEQ     fb_end_ok
+        CMPA    #$3A
+        BNE     fb_syntax
+fb_end_ok
+        RTS
+
+fb_print
+        JSR     >Z00BF
+        CMPA    #'#
+        BNE     fb_print_console
+        JSR     fb_output_channel
+        JSR     >Z00C7
+        JSR     $07FA
+        JMP     fb_finish_output
+fb_print_console
+        JSR     >Z00C7
+        JMP     $07FA
+fb_input
+        JSR     >Z00BF
+        CMPA    #'#
+        BNE     .console_input
+        JMP     fb_input_file
+.console_input
+        JMP     $08DA
+
+; Normalize keyboard characters before the line editor echoes them.
+fb_input_char
+        CMPA    #8
+        BNE     .check_case
+        LDAA    #$7F
+        RTS
+.check_case
+        CMPA    #'a
+        BCS     .done
+        CMPA    #'z
+        BHI     .done
+        SUBA    #$20
+.done
+        RTS
+fb_backspace
+        CMPB    #1
+        BEQ     fb_key_next
+        PSHB
+        LDAB    #8
+        JSR     OUTCH
+        LDAB    #$20
+        JSR     OUTCH
+        LDAB    #8
+        JSR     OUTCH
+        PULB
+        DEX
+        DECB
+        DEC     M000B
+fb_key_next
+        JMP     Z03F1
+
+fb_previous_text
+        LDX     M00C8
+        DEX
+        STX     M00C8
+        RTS
+
+; These tokenizer entries cannot call subroutines while S points into text.
+fb_match_char
+        PULA
+        CMPA    #'a
+        BCS     fb_match_original
+        CMPA    #'z
+        BHI     fb_match_original
+        SUBA    #$20
+fb_match_original
+        CMPA    #$20
+        JMP     fb_match_space
+fb_token_literal
+        PULB
+        CMPB    #'a
+        BCS     fb_literal_original
+        CMPB    #'z
+        BHI     fb_literal_original
+        SUBB    #$20
+fb_literal_original
+        JMP     Z0477
+
+; Send ANSI clear and home through the raw output path so they take no columns.
+fb_clear_screen
+        LDX     #fb_clear_sequence
+.next
+        LDAA    0,X
+        BEQ     .done
+        JSR     FLEX_OUT
+        INX
+        BRA     .next
+.done
+        RTS
+fb_clear_sequence
+        FCB     $1B
+        FCC     "[2J"
+        FCB     $1B
+        FCC     "[H"
+        FCB     0
+
+fb_memory_small
+        LDX     #fb_memory_message-1
+        JSR     STROUT
+        JMP     FLEX_WARM
+fb_memory_message
+        FCC     "NOT ENOUGH MEMORY"
+        FCB     $0D,$0A,0
+
+; File specs go through FLEX's parser with its working drive and 8.3 rules.
+; Preserve the command line cursor and terminator for the eventual warm start.
+; A is the first byte of the BASIC string expression, X the destination FCB.
+fb_name
+        STX     fb_name_fcb
+        JSR     Z0A19
+        JSR     Z0A0E
+        JSR     FREFAC
+fb_parse_name
+        TSTB
+        BEQ     fb_bad_name
+        CMPB    #14
+        BHI     fb_bad_name
+        STX     fb_pointer
+        LDX     #fb_filespec
+        STX     fb_target
+fb_name_copy
+        LDX     fb_pointer
+        LDAA    0,X
+        INX
+        STX     fb_pointer
+        CMPA    #$21
+        BCS     fb_bad_name
+        CMPA    #$7F
+        BCC     fb_bad_name
+        LDX     fb_target
+        STAA    0,X
+        INX
+        STX     fb_target
+        DECB
+        BNE     fb_name_copy
+        LDAA    #$0D
+        STAA    0,X
+        LDAA    FLEX_LINPTR+1
+        PSHA
+        LDAA    FLEX_LINPTR
+        PSHA
+        LDAA    FLEX_LAST
+        PSHA
+        CLR     FLEX_LAST
+        LDX     #fb_filespec
+        STX     FLEX_LINPTR
+        LDX     fb_name_fcb
+        JSR     FLEX_GETFIL
+        TPA
+        TAB
+        LDAA    FLEX_LAST
+        STAA    fb_name_end
+        PULA
+        STAA    FLEX_LAST
+        PULA
+        STAA    FLEX_LINPTR
+        PULA
+        STAA    FLEX_LINPTR+1
+        TBA
+        TAP
+        BCS     fb_bad_name
+        LDAA    fb_name_end
+        CMPA    #$0D
+        BNE     fb_bad_name
+        JSR     >Z00C7
+        RTS
+fb_bad_name
+        LDX     fb_name_fcb
+        LDAA    #21                     ; illegal FLEX file specification
+        JMP     fb_disk_code
+
+fb_bas_extension
+        TST     12,X
+        BNE     fb_extension_done
+        LDAA    #'B
+        STAA    12,X
+        LDAA    #'A
+        STAA    13,X
+        LDAA    #'S
+        STAA    14,X
+fb_extension_done
+        RTS
+
+; OPEN mode,[#]file-number,filename and OPEN filename FOR mode AS [#]n.
+fb_open
+        JSR     fb_scratch_available
+        STX     fb_name_fcb
+        JSR     Z0A19
+        JSR     Z0A0E
+        JSR     FREFAC
+        JSR     >Z00C7
+        CMPA    #$81                    ; FOR
+        BEQ     fb_open_for
+        CMPA    #$2C
+        BNE     fb_open_syntax
+        CMPB    #1
+        BEQ     .mode_length_ok
+        JMP     fb_value
+.mode_length_ok
+        LDAA    0,X
+        ANDA    #$DF
+        LDAB    #FMS_READ
+        CMPA    #'I
+        BEQ     fb_open_mode
+        INCB
+        CMPA    #'O
+        BEQ     .output_mode_ok
+        JMP     fb_value
+.output_mode_ok
+fb_open_mode
+        STAB    fb_mode
+        LDAB    #$2C
+        JSR     Z0B3F
+        JSR     fb_channel
+        TST     2,X
+        BEQ     .channel_free
+        JMP     fb_channel_busy
+.channel_free
+        LDAB    #$2C
+        STX     fb_channel_ptr
+        JSR     Z0B3F
+        LDX     fb_channel_ptr
+        JSR     fb_name
+        JSR     fb_require_end
+        LDAA    fb_mode
+        JMP     fb_open_fcb
+fb_open_syntax
+        JMP     Z0B49
+fb_open_for
+        JSR     fb_parse_name
+        JSR     >Z00BF
+        LDAB    #FMS_READ
+        STAB    fb_mode
+        CMPA    #$84                    ; INPUT
+        BEQ     fb_open_advance
+        INC     fb_mode
+        LDX     #fb_output_word
+        STX     fb_pointer
+fb_open_output_word
+        LDX     fb_pointer
+        LDAB    0,X
+        BEQ     fb_open_as
+        INX
+        STX     fb_pointer
+        JSR     Z0B3F
+        BRA     fb_open_output_word
+fb_open_advance
+        JSR     >Z00BF
+fb_open_as
+        LDAB    #'A
+        JSR     Z0B3F
+        LDAB    #'S
+        JSR     Z0B3F
+        JSR     fb_channel
+        TST     2,X
+        BNE     fb_channel_busy
+        JSR     fb_require_end
+        STX     fb_target
+        STX     fb_channel_ptr
+        LDX     #fb_scratch
+        STX     fb_pointer
+        LDAB    #12
+fb_open_copy_name
+        LDX     fb_pointer
+        LDAA    3,X
+        INX
+        STX     fb_pointer
+        LDX     fb_target
+        STAA    3,X
+        INX
+        STX     fb_target
+        DECB
+        BNE     fb_open_copy_name
+        LDX     fb_channel_ptr
+        LDAA    fb_mode
+        JMP     fb_open_fcb
+fb_output_word
+        FCC     "OUTPUT"
+        FCB     0
+fb_channel_busy
+        LDAA    #18
+        JMP     fb_disk_code
+
+fb_channel
+        CMPA    #'#
+        BNE     fb_number
+        JSR     >Z00BF
+fb_number
+        JSR     Z113B                   ; evaluate a byte-sized expression
+        TSTB
+        BEQ     fb_invalid_channel
+        CMPB    #FB_FILES
+        BHI     fb_invalid_channel
+        DECB
+        ASLB
+        LDX     #fb_channels
+        JSR     Z0303
+        LDX     0,X
+        JSR     >Z00C7
+        RTS
+fb_invalid_channel
+        JMP     Z0D4C
+
+fb_close
+        TSTA
+        BEQ     fb_close_all
+        CMPA    #$3A
+        BEQ     fb_close_all
+fb_close_next
+        JSR     fb_channel
+        CMPA    #$2C
+        BEQ     fb_close_more
+        JSR     fb_require_end
+        BRA     fb_close_if_open
+fb_close_more
+        JSR     fb_close_if_open
+        JSR     >Z00BF
+        BRA     fb_close_next
+
+fb_close_all
+        LDX     #fb_channels
+        STX     fb_close_ptr
+fb_close_loop
+        LDX     0,X
+        JSR     fb_close_if_open
+        LDX     fb_close_ptr
+        INX
+        INX
+        STX     fb_close_ptr
+        CPX     #fb_channels+2*FB_FILES
+        BNE     fb_close_loop
+        LDX     #fb_scratch
+        JMP     fb_close_if_open
+fb_close_if_open
+        LDAA    2,X
+        BEQ     fb_close_return
+        CMPA    #FMS_WRITE
+        BNE     fb_close_fcb
+        CLRA
+        JSR     fb_fms_check             ; flush pending FLEX spaces
+fb_close_fcb
+        LDAA    #FMS_CLOSE
+        BRA     fb_fms_check
+fb_close_return
+        RTS
+
+fb_scratch_available
+        LDX     #fb_scratch
+        TST     2,X
+        BEQ     fb_close_return
+        PSHA
+        JSR     fb_close_if_open
+        PULA
+        RTS
+
+fb_kill
+        JSR     fb_scratch_available
+        JSR     fb_name
+        JSR     fb_require_end
+        JSR     fb_check_in_use
+        LDAA    #FMS_DELETE
+        JMP     fb_fms_check
+
+; FLEX tracks open FCBs by address. Check the file spec before KILL or SAVE
+; replacement so an open channel never keeps pointing at freed sectors.
+fb_check_in_use
+        LDX     #fb_channels
+        STX     fb_check_slot
+fb_check_channel
+        LDX     0,X
+        TST     2,X
+        BEQ     fb_check_next
+        LDAA    fb_scratch+3
+        BMI     fb_check_name
+        CMPA    3,X
+        BNE     fb_check_next
+fb_check_name
+        STX     fb_target
+        LDX     #fb_scratch
+        STX     fb_pointer
+        LDAB    #11
+fb_check_char
+        LDX     fb_pointer
+        LDAA    4,X
+        INX
+        STX     fb_pointer
+        LDX     fb_target
+        CMPA    4,X
+        BNE     fb_check_next
+        INX
+        STX     fb_target
+        DECB
+        BNE     fb_check_char
+        LDX     #fb_scratch
+        JMP     fb_channel_busy
+fb_check_next
+        LDX     fb_check_slot
+        INX
+        INX
+        STX     fb_check_slot
+        CPX     #fb_channels+2*FB_FILES
+        BNE     fb_check_channel
+        LDX     #fb_scratch
+        RTS
+
+fb_open_fcb
+        JSR     fb_fms_check
+fb_opened_fcb
+        JSR     fb_metadata
+        CLR     FB_CACHE,X
+        CLR     FB_CR,X
+        CLR     FB_COLUMN,X
+        INX
+        INX
+        INX
+        INX
+        RTS
+fb_fms_check
+        STAA    0,X
+        JSR     FLEX_FMS
+        BNE     fb_disk_error
+        RTS
+fb_disk_code
+        STAA    1,X
+fb_disk_error
+        STX     fb_error_fcb
+        LDAA    1,X
+        STAA    fb_error_code
+        JSR     fb_abort_io
+        LDX     fb_error_fcb
+        LDAA    fb_error_code
+        STAA    1,X
+        CLR     M0111
+        JSR     FLEX_RPTERR
+        JSR     Z0834
+        LDX     M008A
+        INX
+        BEQ     fb_disk_ready
+        JSR     Z15D7
+fb_disk_ready
+        JSR     READY
+        JMP     Z033C
+
+; Restore the old program if the editor or FMS rejected any part of LOAD.
+; The interpreter's error path resets the stack immediately after this hook.
+fb_error_ready
+        PSHB
+        JSR     fb_abort_io
+        PULB
+        JMP     READY
+fb_abort_io
+        JSR     fb_reset_output
+        CLR     fb_input_fcb
+        CLR     fb_input_fcb+1
+        CLR     fb_autorun
+        CLR     fb_relinked
+        CLR     fb_line_mode
+        LDX     #fb_scratch
+        TST     2,X
+        BEQ     fb_abort_save
+        LDAA    #FMS_CLOSE
+        STAA    0,X
+        JSR     FLEX_FMS
+        BNE     fb_abort_restore
+fb_abort_save
+        TST     fb_save_active
+        BEQ     fb_abort_restore
+        LDAA    #FMS_DELETE
+        STAA    0,X
+        JSR     FLEX_FMS
+fb_abort_restore
+        CLR     fb_save_active
+        LDX     fb_old_program
+        BEQ     fb_abort_done
+        STX     M007A
+        DEX
+        STX     M00C8
+        LDX     fb_old_data
+        STX     M0096
+        LDX     fb_old_end
+        STX     M007C
+        LDX     fb_old_vars
+        STX     M007E
+        LDX     fb_old_arrays
+        STX     M0080
+        LDX     fb_old_strings
+        STX     M0084
+        CLR     fb_old_program
+        CLR     fb_old_program+1
+fb_abort_done
+        RTS
+
+; Program files are FLEX text. SAVE shares LIST's detokenizer.
+fb_save
+        JSR     fb_program_name
+        CLR     fb_save_replace
+        LDAA    #FMS_WRITE
+        STAA    0,X
+        JSR     FLEX_FMS
+        BEQ     fb_save_opened
+        LDAA    1,X
+        CMPA    #FMS_EXISTS
+        BEQ     fb_save_existing
+        JMP     fb_disk_error
+fb_save_existing
+        JSR     fb_check_in_use
+        JSR     fb_save_temp_names
+        LDX     fb_save_temp_ext
+        JSR     fb_set_save_ext
+        LDAA    #FMS_WRITE
+        JSR     fb_fms_check
+        INC     fb_save_replace
+fb_save_opened
+        JSR     fb_opened_fcb
+        INC     fb_save_active
+        CLR     fb_list_started
+        JSR     fb_select_output
+        LDX     M007A
+        JMP     Z051F
+fb_program_name
+        LDX     M008A
+        INX
+        BNE     fb_direct_error
+        JSR     fb_scratch_available
+        JSR     fb_name
+        TSTA
+        BNE     fb_direct_error
+        JMP     fb_bas_extension
+fb_direct_error
+        JMP     Z0B49
+fb_list_line
+        TST     fb_output
+        BEQ     fb_list_console
+        TST     fb_list_started
+        BNE     fb_list_cr
+        INC     fb_list_started
+        RTS
+fb_list_console
+        JSR     Z0618
+fb_list_cr
+        JMP     Z0834
+fb_list_done
+        LDX     fb_output
+        BNE     .save_completed
+        JMP     fb_saved
+.save_completed
+        JSR     Z0834
+        JSR     fb_reset_output
+        LDX     #fb_scratch
+        JSR     fb_close_if_open
+        CLR     fb_save_active
+        TST     fb_save_replace
+        BEQ     fb_saved
+        JSR     fb_replace_save
+fb_saved
+        JMP     Z033C
+
+; FLEX has no replace operation. Write the new listing first, then keep the
+; old file under a backup extension until the second rename succeeds.
+fb_save_temp_names
+        LDAA    12,X
+        STAA    fb_save_ext
+        LDAA    13,X
+        STAA    fb_save_ext+1
+        LDAA    14,X
+        STAA    fb_save_ext+2
+        LDX     #fb_tmp_ext
+        STX     fb_save_temp_ext
+        LDX     #fb_bak_ext
+        STX     fb_save_backup_ext
+        LDX     fb_save_ext
+        CPX     #$544D                  ; TM
+        BNE     .check_bak
+        CMPA    #'P
+        BNE     .extensions_set
+        LDX     #fb_new_ext
+        STX     fb_save_temp_ext
+        RTS
+.check_bak
+        CPX     #$4241                  ; BA
+        BNE     .extensions_set
+        CMPA    #'K
+        BNE     .extensions_set
+        LDX     #fb_old_ext
+        STX     fb_save_backup_ext
+.extensions_set
+        RTS
+fb_tmp_ext       FCC     "TMP"
+fb_new_ext       FCC     "NEW"
+fb_bak_ext       FCC     "BAK"
+fb_old_ext       FCC     "OLD"
+
+fb_replace_save
+        LDX     fb_save_backup_ext
+        STX     fb_rename_to
+        LDX     #fb_save_ext
+        JSR     fb_rename_save
+        BNE     fb_replace_error
+        LDX     #fb_save_ext
+        STX     fb_rename_to
+        LDX     fb_save_temp_ext
+        JSR     fb_rename_save
+        BNE     fb_replace_restore
+        LDX     fb_save_backup_ext
+        JSR     fb_set_save_ext
+        LDAA    #FMS_DELETE
+        JMP     fb_fms_check
+fb_replace_restore
+        LDAA    1,X
+        PSHA
+        LDX     #fb_save_ext
+        STX     fb_rename_to
+        LDX     fb_save_backup_ext
+        JSR     fb_rename_save
+        PULA
+        STAA    1,X
+fb_replace_error
+        JMP     fb_disk_error
+
+fb_rename_save
+        JSR     fb_set_save_ext
+        LDAB    #8
+fb_rename_stem
+        LDAA    4,X
+        STAA    53,X
+        INX
+        DECB
+        BNE     fb_rename_stem
+        LDX     fb_rename_to
+        LDAA    0,X
+        STAA    fb_scratch+61
+        LDAA    1,X
+        STAA    fb_scratch+62
+        LDAA    2,X
+        STAA    fb_scratch+63
+        LDX     #fb_scratch
+        LDAA    #FMS_RENAME
+        STAA    0,X
+        JMP     FLEX_FMS
+fb_set_save_ext
+        LDAA    0,X
+        STAA    fb_scratch+12
+        LDAA    1,X
+        STAA    fb_scratch+13
+        LDAA    2,X
+        STAA    fb_scratch+14
+        LDX     #fb_scratch
+        RTS
+
+; Build a LOAD in spare memory using the normal numbered-line editor. Keep
+; the old program intact until every line has been read and the file closed.
+fb_load
+        CLR     fb_autorun
+fb_load_begin
+        JSR     fb_program_name
+        LDAA    #FMS_READ
+        JSR     fb_open_fcb
+        LDX     M007C
+        STX     fb_old_end
+        LDX     M007E
+        STX     fb_old_vars
+        LDX     M0080
+        STX     fb_old_arrays
+        LDX     M0084
+        STX     fb_old_strings
+        LDX     M0096
+        STX     fb_old_data
+        LDAA    M0080
+        LDAB    M0081
+        ADDB    #2
+        ADCA    #0
+        JSR     Z02F0
+        LDX     M007A
+        STX     fb_old_program
+        LDX     fb_old_arrays
+        STX     M007A
+        JSR     Z04E4
+        JMP     Z0345
+
+fb_editor
+        TST     fb_old_program
+        BNE     fb_load_line
+        JMP     Z03EC
+fb_load_line
+        LDX     #fb_line
+        STX     fb_load_ptr
+fb_load_skip
+        LDX     #fb_scratch
+        JSR     fb_get_text
+        BCS     fb_finish_load
+        CMPA    #$0D
+        BEQ     fb_load_skip
+        CMPA    #$20
+        BEQ     fb_load_skip
+        CMPA    #$30
+        BCS     fb_bad_source
+        CMPA    #$39
+        BHI     fb_bad_source
+fb_load_char
+        LDX     fb_load_ptr
+        CPX     #fb_line+FB_TEXT_MAX
+        BEQ     fb_bad_source
+        STAA    0,X
+        INX
+        STX     fb_load_ptr
+        LDX     #fb_scratch
+        JSR     fb_get_text
+        BCS     fb_load_line_end
+        CMPA    #$0D
+        BNE     fb_load_char
+fb_load_line_end
+        LDX     fb_load_ptr
+        CLR     0,X
+        LDX     #fb_line-1
+        RTS
+fb_bad_source
+        JMP     Z0B49
+
+fb_finish_load
+        INS                             ; discard return into the line editor
+        INS
+        LDX     #fb_scratch
+        JSR     fb_close_if_open
+        LDX     M007A
+        STX     fb_pointer
+        LDX     fb_old_program
+        STX     fb_target
+        STX     M007A
+fb_load_move
+        LDX     fb_pointer
+        LDAA    0,X
+        INX
+        STX     fb_pointer
+        LDX     fb_target
+        STAA    0,X
+        INX
+        STX     fb_target
+        LDX     fb_pointer
+        CPX     M007C
+        BNE     fb_load_move
+        LDX     fb_target
+        STX     M007C
+        CLR     fb_old_program
+        CLR     fb_old_program+1
+        INC     fb_relinked
+        JSR     Z04EE
+        LDX     M007A
+        JMP     Z03C7
+fb_edit_done
+        TST     fb_relinked
+        BNE     fb_loaded
+        JMP     Z0345
+fb_loaded
+        CLR     fb_relinked
+        TST     fb_autorun
+        BNE     .run_loaded
+        JMP     fb_saved
+.run_loaded
+        CLR     fb_autorun
+        JSR     fb_close_all
+        LDX     M007A
+        DEX
+        STX     M00C8
+        JMP     Z05C8
+
+; The output hook leaves the original console path and register conventions
+; in place. FLEX text uses CR and its own space compression.
+fb_outdo
+        TST     fb_output
+        BNE     fb_out_file
+        TST     M0111
+        JMP     fb_console_output
+fb_out_file
+        CMPA    #$0A
+        BEQ     fb_out_done
+        TSTA
+        BEQ     fb_out_done
+        PSHA
+        PSHB
+        STX     fb_out_x
+        ANDA    #$7F
+        CMPA    #$0D
+        BNE     fb_out_column
+        CLR     M000B
+        BRA     fb_out_byte
+fb_out_column
+        CMPA    #$20
+        BCS     fb_out_byte
+        INC     M000B
+fb_out_byte
+        LDX     fb_output
+        CLRB
+        STAB    0,X
+        JSR     FLEX_FMS
+        BEQ     .file_byte_written
+        JMP     fb_out_error
+.file_byte_written
+        LDX     fb_out_x
+        PULB
+        PULA
+fb_out_done
+        RTS
+fb_out_error
+        JMP     fb_disk_error
+
+fb_output_channel
+        JSR     fb_channel
+        LDAB    #FMS_WRITE
+        JSR     fb_check_mode
+        STX     fb_channel_ptr
+        LDAB    #$2C
+        JSR     Z0B3F
+        LDX     fb_channel_ptr
+        JMP     fb_select_output
+fb_select_output
+        LDAB    M000B
+        STAB    fb_console_column
+        STX     fb_output
+        JSR     fb_metadata
+        LDAB    FB_COLUMN,X
+        STAB    M000B
+        RTS
+fb_reset_output
+        TST     fb_output
+        BEQ     fb_reset_done
+        CLR     fb_output
+        CLR     fb_output+1
+        LDAA    fb_console_column
+        STAA    M000B
+fb_reset_done
+        RTS
+fb_check_mode
+        CMPB    2,X
+        BEQ     fb_reset_done
+        LDAA    #18                    ; file closed or opened in the other mode
+        JMP     fb_disk_code
+
+; WRITE # produces comma-separated fields, quoting strings for INPUT #.
+fb_write
+        CMPA    #'#
+        BEQ     .branch_4284
+        JMP     fb_data_syntax
+.branch_4284
+        JSR     fb_output_channel
+fb_write_field
+        JSR     fb_require_value
+        JSR     Z0A19
+        TST     M005C
+        BEQ     fb_write_number
+        LDAA    #$22
+        JSR     OUTDO
+        JSR     FREFAC
+fb_write_string
+        TSTB
+        BEQ     fb_write_quote
+        LDAA    0,X
+        JSR     OUTDO
+        CMPA    #$22
+        BNE     fb_write_not_quote
+        JSR     OUTDO
+fb_write_not_quote
+        INX
+        DECB
+        BRA     fb_write_string
+fb_write_quote
+        LDAA    #$22
+        JSR     OUTDO
+        BRA     fb_write_next
+fb_write_number
+        JSR     Z15EF
+        JSR     STROUT
+fb_write_next
+        JSR     >Z00C7
+        CMPA    #$2C
+        BNE     fb_write_end
+        JSR     OUTDO
+        JSR     >Z00BF
+        BRA     fb_write_field
+fb_write_end
+        JSR     fb_require_end
+        JSR     Z0834
+fb_finish_output
+        LDX     fb_output
+        JSR     fb_metadata
+        LDAA    M000B
+        STAA    FB_COLUMN,X
+        JMP     fb_reset_output
+fb_require_value
+        TSTA
+        BNE     .value_present
+        JMP     fb_data_syntax
+.value_present
+        CMPA    #$3A
+        BNE     .value_not_colon
+        JMP     fb_data_syntax
+.value_not_colon
+        RTS
+fb_data_syntax
+        JMP     Z0B49
+
+; Sequential read with per-file lookahead for EOF and CSV quote parsing.
+; State bytes are before the FCB so FLEX can use the entire FCB as scratch.
+fb_metadata
+        DEX
+        DEX
+        DEX
+        DEX
+        RTS
+
+fb_peek_text
+        STX     fb_text_fcb
+        JSR     fb_metadata
+        TST     FB_CACHE,X
+        BEQ     fb_read_text
+        BRA     fb_peek_cached
+fb_read_text
+        LDX     fb_text_fcb
+        CLR     0,X
+        JSR     FLEX_FMS
+        BNE     fb_read_status
+        JSR     fb_metadata
+        CMPA    #$0A
+        BNE     fb_read_nonlf
+        TST     FB_CR,X
+        BEQ     fb_read_bare_lf
+        CLR     FB_CR,X
+        BRA     fb_read_text
+fb_read_bare_lf
+        LDAA    #$0D
+        BRA     fb_read_cache
+fb_read_nonlf
+        CLR     FB_CR,X
+        CMPA    #$0D
+        BNE     fb_read_cache
+        INC     FB_CR,X
+fb_read_cache
+        STAA    FB_CHAR,X
+        INC     FB_CACHE,X
+fb_peek_cached
+        LDAA    FB_CACHE,X
+        CMPA    #2
+        BEQ     fb_read_eof
+        LDAA    FB_CHAR,X
+        CLC
+        RTS
+fb_read_status
+        LDAA    1,X
+        CMPA    #FMS_EOF
+        BEQ     .read_eof_status
+        JMP     fb_out_error
+.read_eof_status
+        JSR     fb_metadata
+        LDAA    #2
+        STAA    FB_CACHE,X
+fb_read_eof
+        SEC
+        RTS
+fb_get_text
+        JSR     fb_peek_text
+        BCS     fb_get_end
+        CLR     FB_CACHE,X
+        CLC
+fb_get_end
+        RTS
+
+fb_atom
+        CMPA    #FB_EOF_TOKEN
+        BEQ     fb_eof
+        JMP     Z0C85
+fb_eof
+        INS                             ; discard return into the atom decoder
+        INS
+        JSR     >Z00BF
+        CMPA    #$28
+        BEQ     .eof_parenthesis
+        JMP     fb_data_syntax
+.eof_parenthesis
+        JSR     >Z00BF
+        JSR     fb_channel
+        LDAB    #FMS_READ
+        JSR     fb_check_mode
+        STX     fb_eof_fcb
+        LDAB    #$29
+        JSR     Z0B3F
+        LDX     fb_eof_fcb
+        JSR     fb_peek_text
+        BCS     fb_eof_true
+        CLRB
+        JMP     Z0E42
+fb_eof_true
+        LDAB    #1
+        JSR     Z0E42
+        JMP     Z173B
+
+fb_line_input
+        CMPA    #'#
+        BEQ     .line_channel_present
+        JMP     fb_data_syntax
+.line_channel_present
+        INC     fb_line_mode
+        JSR     fb_input_channel
+        JSR     fb_input_variable
+        TST     M005C
+        BNE     .line_string_variable
+        JMP     fb_data_type
+.line_string_variable
+        JSR     fb_require_end
+        JSR     fb_get_required
+fb_line_char
+        CMPA    #$0D
+        BNE     .line_append
+        JMP     fb_input_string
+.line_append
+        JSR     fb_field_append
+        JSR     fb_input_get
+        BCC     fb_line_char
+        JMP     fb_input_string
+
+fb_input_file
+        JSR     fb_input_channel
+fb_input_field
+        JSR     fb_input_variable
+        JSR     fb_get_required
+fb_field_skip
+        CMPA    #$20
+        BNE     fb_field_start
+        JSR     fb_input_get
+        BCC     fb_field_skip
+        BRA     fb_field_finish
+fb_field_start
+        CMPA    #$22
+        BNE     fb_field_unquoted
+        TST     M005C
+        BNE     .quoted_string_variable
+        JMP     fb_data_type
+.quoted_string_variable
+fb_field_quoted
+        JSR     fb_get_required
+        CMPA    #$0D
+        BNE     .quoted_not_cr
+        JMP     fb_data_syntax
+.quoted_not_cr
+        CMPA    #$22
+        BNE     fb_field_quoted_char
+        LDX     fb_input_fcb
+        JSR     fb_peek_text
+        BCS     fb_field_finish
+        CMPA    #$22
+        BNE     fb_field_after_quote
+        JSR     fb_input_get
+fb_field_quoted_char
+        JSR     fb_field_append
+        BRA     fb_field_quoted
+fb_field_after_quote
+        JSR     fb_input_get
+        BCS     fb_field_finish
+        CMPA    #$20
+        BEQ     fb_field_after_quote
+        CMPA    #$2C
+        BEQ     fb_field_finish
+        CMPA    #$0D
+        BEQ     .quoted_delimiter
+        JMP     fb_data_syntax
+.quoted_delimiter
+        BRA     fb_field_finish
+fb_field_unquoted
+        CMPA    #$2C
+        BEQ     fb_field_finish
+        CMPA    #$0D
+        BEQ     fb_field_finish
+        JSR     fb_field_append
+        JSR     fb_input_get
+        BCC     fb_field_unquoted
+fb_field_finish
+        TST     M005C
+        BNE     fb_input_string
+        LDX     fb_field_ptr
+        CLR     0,X
+        LDX     #fb_field-1
+        STX     M00C8
+        JSR     >Z00BF
+        JSR     Z1526
+        JSR     >Z00C7
+        BEQ     .numeric_end
+        JMP     fb_data_syntax
+.numeric_end
+        LDX     fb_input_dest
+        JSR     Z1454
+        BRA     fb_input_next
+fb_input_string
+        LDX     fb_input_dest
+        CLRB
+        STAB    0,X
+        LDAB    fb_field_length
+        BEQ     fb_input_next
+        JSR     GETSPA
+        STX     fb_pointer
+        LDX     #fb_field
+        JSR     Q_MOVSTR
+        LDX     fb_input_dest
+        LDAA    fb_field_length
+        STAA    0,X
+        LDAA    fb_pointer
+        STAA    2,X
+        LDAA    fb_pointer+1
+        STAA    3,X
+fb_input_next
+        LDX     fb_input_resume
+        STX     M00C8
+        JSR     >Z00C7
+        CMPA    #$2C
+        BNE     fb_input_end
+        TST     fb_line_mode
+        BEQ     .next_input_variable
+        JMP     fb_data_syntax
+.next_input_variable
+        JSR     >Z00BF
+        JMP     fb_input_field
+fb_input_end
+        JSR     fb_require_end
+        CLR     fb_input_fcb
+        CLR     fb_input_fcb+1
+        CLR     fb_line_mode
+        RTS
+fb_data_type
+        LDAB    #$18
+        JMP     Z0A16
+fb_input_variable
+        JSR     Z0C29
+        STX     fb_input_dest
+        LDX     M00C8
+        STX     fb_input_resume
+        LDX     #fb_field
+        STX     fb_field_ptr
+        CLR     fb_field_length
+        RTS
+fb_input_channel
+        JSR     fb_channel
+        LDAB    #FMS_READ
+        JSR     fb_check_mode
+        STX     fb_input_fcb
+        LDAB    #$2C
+        JMP     Z0B3F
+fb_field_append
+        LDX     fb_field_ptr
+        STAA    0,X
+        INX
+        STX     fb_field_ptr
+        INC     fb_field_length
+        BNE     fb_field_in_range
+        JMP     Z0D4C
+fb_field_in_range
+        RTS
+fb_get_required
+        JSR     fb_input_get
+        BCS     fb_input_past_eof
+        RTS
+fb_input_past_eof
+        LDX     fb_input_fcb
+        LDAA    #FMS_EOF
+        JMP     fb_disk_code
+fb_input_get
+        LDX     fb_input_fcb
+        JMP     fb_get_text
+
+fb_channels      FDB     fb_fcb1,fb_fcb2,fb_fcb3,fb_fcb4
+fb_name_fcb      FDB     0
+fb_name_end      FCB     0
+fb_mode          FCB     0
+fb_channel_ptr   FDB     0
+fb_close_ptr     FDB     0
+fb_check_slot    FDB     0
+fb_error_fcb     FDB     0
+fb_error_code    FCB     0
+fb_pointer       FDB     0
+fb_target        FDB     0
+fb_output        FDB     0
+fb_out_x         FDB     0
+fb_console_column FCB    0
+fb_list_started  FCB     0
+fb_save_active   FCB     0
+fb_save_replace  FCB     0
+fb_save_ext      FCB     0,0,0
+fb_save_temp_ext FDB     0
+fb_save_backup_ext FDB   0
+fb_rename_to     FDB     0
+fb_old_program   FDB     0
+fb_old_end       FDB     0
+fb_old_vars      FDB     0
+fb_old_arrays    FDB     0
+fb_old_strings   FDB     0
+fb_old_data      FDB     0
+fb_autorun       FCB     0
+fb_relinked      FCB     0
+fb_load_ptr      FDB     0
+fb_text_fcb      FDB     0
+fb_eof_fcb       FDB     0
+fb_input_fcb     FDB     0
+fb_input_dest    FDB     0
+fb_input_resume  FDB     0
+fb_field_ptr     FDB     0
+fb_field_length  FCB     0
+fb_line_mode     FCB     0
+fb_filespec      rmb     15
+fb_line          rmb     FB_TEXT_MAX+1
+fb_field         rmb     256
+                 rmb     4
+fb_fcb1          rmb     FCB_SIZE
+                 rmb     4
+fb_fcb2          rmb     FCB_SIZE
+                 rmb     4
+fb_fcb3          rmb     FCB_SIZE
+                 rmb     4
+fb_fcb4          rmb     FCB_SIZE
+                 rmb     4
+fb_scratch       rmb     FCB_SIZE
+LASTWR           FCB     0
+fb_program       equ     LASTWR+1
+        endif

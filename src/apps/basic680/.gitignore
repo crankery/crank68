@@ -1,3 +1,6 @@
+/build/
+/MSBASIC.CMD
+
 # output files
 *.lst
 *.rom

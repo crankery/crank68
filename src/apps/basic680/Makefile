@@ -1,72 +1,55 @@
-NAME := c68basic
+PYTHON ?= python3
+VASM ?= ../../tools/bin/vasm6800_oldstyle
+SREC_CAT ?= srec_cat
+FLEX_IMAGE ?= ../../build/system/flex2.dsk
+SESSION_IMAGE ?= build/msbasic-session.dsk
+MKIMAGE := ../../os/flex2/tools/mkimage.py
+SESSION_TOOLS := ../../tools/session_flex.py
 
-SHELL := /bin/bash
+.PHONY: all session verify-syntax check test-flex clean
+all: MSBASIC.CMD
 
-TOOLS_DIR := ../../tools
-TOOLS_BIN_DIR := ${TOOLS_DIR}/bin
+MSBASIC.CMD: build/msbasic.bin package.py $(MKIMAGE)
+	$(PYTHON) -B package.py command $< $@
 
-VASM := vasm6800_oldstyle
-VASM_BIN := $(TOOLS_BIN_DIR)/$(VASM)
+build/msbasic.bin: c68basic.s Makefile
+	mkdir -p build
+	$(VASM) -Fbin -L build/msbasic.lst -o $@ $<
 
-ORIG_NAME := basic680
-ORIG := $(ORIG_NAME).asm
+session: MSBASIC.CMD package.py $(MKIMAGE) $(SESSION_TOOLS)
+	$(PYTHON) -B package.py refresh "$(FLEX_IMAGE)" "$(SESSION_IMAGE)"
 
-# changes to the ORIG disassembly for syntax changes only
-SYNTAX_EDIT := $(ORIG_NAME).s
-SYNTAX_DIFF := $(ORIG_NAME).diff
-SYNTAX_SRC := $(ORIG_NAME)_syntax.asm
-SYNTAX_BIN := $(ORIG_NAME)_syntax.bin
-SYNTAX_LST := $(ORIG_NAME)_syntax.lst
+# The check target uses a separate image so its fixture starts with a fresh drive 1.
+build/flex2.dsk: $(FLEX_IMAGE) MSBASIC.CMD package.py $(MKIMAGE)
+	$(PYTHON) -B package.py session $< $@
 
-# changes to the ORIG disassembly for syntax changes and other edits
-C68_EDIT := $(NAME).s
-C68_DIFF := $(NAME).diff
-C68_ROM := $(NAME).rom
-C68_SRC := $(NAME).asm
-C68_LST := $(NAME).lst
+verify-syntax: build/basic680_syntax.bin build/mits_raw.bin
+	cmp $^
 
-# source binaries
-ORIG_SREC := mits_raw_bin.srec
-ORIG_BIN := mits_raw.bin
+build/basic680_syntax.bin: basic680.s Makefile
+	mkdir -p build
+	$(VASM) -Fbin -L build/basic680_syntax.lst -o $@ $<
 
-.PHONY: all clean diff verify-syntax
+build/mits_raw.bin: mits_raw_bin.srec Makefile
+	mkdir -p build
+	$(SREC_CAT) $< -Motorola -o $@ -binary
 
-all: verify-syntax $(ORIG_BIN) $(DIFF) $(SYNTAX_SRC) $(SYNTAX_DIFF) $(C68_SRC) $(C68_DIFF) $(C68_ROM) $(SYNTAX_BIN)
+FLEX_TESTS := ../../os/flex2/tests
+EMU_SRC := ../../emu/src
+FLEX_TEST_SRC := $(wildcard $(EMU_SRC)/cpu/*.cpp $(EMU_SRC)/gen/*.g.cpp) \
+	$(addprefix $(EMU_SRC)/util/,symbols.cpp logging.cpp logBuffer.cpp)
+FLEX_TEST_HEADERS := $(wildcard $(EMU_SRC)/cpu/*.h $(EMU_SRC)/gen/*.g.h $(EMU_SRC)/util/*.h)
 
-verify-syntax: basic680_syntax.bin mits_raw.bin
-	cmp basic680_syntax.bin mits_raw.bin
+test-flex: check
 
-# apply the syntax edits to the original disassembly and create a new source
-# file with the syntax changes only, then diff that against the original to create a patch file for the syntax
-$(SYNTAX_DIFF): $(SYNTAX_EDIT) $(ORIG)
-	-diff -u $(ORIG) $(SYNTAX_EDIT) > $(SYNTAX_DIFF)
+check: build/flex2.dsk build/flex-io-test
+	build/flex-io-test
 
-$(SYNTAX_SRC): $(ORIG) $(SYNTAX_DIFF)
-	rm -f $(SYNTAX_SRC)
-	cp $(ORIG) $(SYNTAX_SRC)
-	patch -p0 $(SYNTAX_SRC) < $(SYNTAX_DIFF)
-
-# apply the C68 edits to the updated syntax source and create a new source file with the C68 edits
-# then diff that against the syntax source to create a patch file for the C68 edits
-$(C68_DIFF): $(C68_EDIT) $(SYNTAX_SRC)
-	-diff -u $(SYNTAX_SRC) $(C68_EDIT) > $(C68_DIFF)
-
-$(C68_SRC): $(SYNTAX_SRC) $(C68_DIFF)
-	rm -f $(C68_SRC)
-	cp $(SYNTAX_SRC) $(C68_SRC)
-	patch -p0 $(C68_SRC) < $(C68_DIFF)
-
-$(ORIG_BIN): $(ORIG_SREC)
-	srec_cat $(ORIG_SREC) -Motorola -offset 0x0000 -o $(ORIG_BIN) -binary
-	dd if=/dev/zero of=$@ bs=1 seek=$$(stat -f%z mits_raw.bin) count=0
-
-$(C68_ROM): $(C68_SRC) | 
-	$(VASM_BIN) -maxerrors=0 -Fbin -L $(C68_LST) -o $@ $<
-
-$(SYNTAX_BIN): $(SYNTAX_SRC) |
-	$(VASM_BIN) -maxerrors=0 -Fbin -L $(SYNTAX_LST) -o $@ $<
+build/flex-io-test: flex-io-test.cpp $(FLEX_TESTS)/flex_harness.h $(FLEX_TEST_SRC) $(FLEX_TEST_HEADERS) Makefile
+	mkdir -p build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -O2 -I$(EMU_SRC) -I$(FLEX_TESTS) flex-io-test.cpp $(FLEX_TEST_SRC) -o $@
 
 clean:
-	rm -rf $(ORIG_BIN)
-	rm -rf $(C68_SRC) $(C68_DIFF) $(C68_LST) $(C68_ROM)
-	rm -rf $(SYNTAX_SRC) $(SYNTAX_DIFF) $(SYNTAX_LST) $(SYNTAX_BIN)
+	rm -f MSBASIC.CMD build/msbasic.bin build/msbasic.lst \
+		build/basic680_syntax.bin build/basic680_syntax.lst \
+		build/mits_raw.bin build/flex2.dsk build/flex-io-test
