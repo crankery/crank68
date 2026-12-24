@@ -102,3 +102,4 @@ dkms.conf
 *.dwo
 
 .history/
+.vscode/

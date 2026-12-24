@@ -81,19 +81,11 @@ def scenario_files(edition):
     return segments, scenario, messages, castle_state, fixture.disk[:6 * 512]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--scenario', type=int, choices=(1, 2), default=1)
-    args = parser.parse_args()
-    build = ROOT / ('build/ii' if args.scenario == 2 else 'build')
+def packaged_files(build, edition):
     splash_rows = (ROOT / 'assets/splash.txt').read_bytes().removesuffix(b'\n').split(b'\n')
     if len(splash_rows) != 20 or any(
             len(row) > 80 or any(not 32 <= byte <= 126 for byte in row) for row in splash_rows):
         raise SystemExit('assets/splash.txt must contain 20 printable ASCII rows of at most 80 columns')
-    try:
-        segments, scenario, messages, castle_state, directory = scenario_files(args.scenario)
-    except (OSError, ValueError, KeyError) as error:
-        parser.exit(1, f'Cannot package Wizardry {args.scenario}: {error}\n')
     listing = (build / 'w68.lst').read_text()
     app_end = re.search(r'^app_end +[AS]:([0-9A-Fa-f]{4})$', listing, re.M)
     if not app_end or int(app_end[1], 16) > 0x2700:
@@ -106,9 +98,18 @@ def main():
         raise SystemExit('Missing castle_ansi_entry assembler symbol')
     code = (build / 'w68.bin').read_bytes()
     load_address = 0x0100
+    files = [
+        ('W68.CMD', binary_records(code, load_address, 0x0300)),
+        ('W68C.CMD', binary_records(code, load_address, int(match[1], 16))),
+        ('W68A.CMD', binary_records(code, load_address, int(ansi_match[1], 16))),
+    ]
+    if not edition:
+        return files
+
+    segments, scenario, messages, castle_state, directory = scenario_files(edition)
     overlays = {}
     overlay_segments = [(12, 'spell'), (18, 'spell'), (20, 'maze')]
-    if args.scenario == 1:
+    if edition == 1:
         overlay_segments.extend(((9, 'specials'), (19, 'reward')))
     for segment, name in overlay_segments:
         bounds = re.findall(rf'^{name}_overlay_(?:start|end) +[AS]:([0-9A-Fa-f]{{4}})$',
@@ -119,14 +120,11 @@ def main():
         if not 0x3500 < start < end <= 0x5356:
             raise SystemExit(f'{name.capitalize()} code must fit in overlay {segment}')
         overlays[segment] = start, end
-    files = [
-        ('W68.CMD', binary_records(code, load_address, 0x0300)),
-        ('W68C.CMD', binary_records(code, load_address, int(match[1], 16))),
-        ('W68A.CMD', binary_records(code, load_address, int(ansi_match[1], 16))),
+    files.extend((
         ('W680.DAT', castle_state),
         ('W68PARTY.DAT', bytes((0, 255, 255, 255, 255, 255, 255))),
         ('W68DIR.DAT', directory),
-    ]
+    ))
     for segment, data in segments:
         if segment in overlays:
             start, end = overlays[segment]
@@ -136,6 +134,18 @@ def main():
         files.append((f'W68{segment}.DAT', data))
     files.extend((('W68SCEN.DAT', scenario), ('W68MESGS.DAT', messages)))
     files.append(('W68ART.DAT', gallery_data()))
+    return files
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--scenario', type=int, choices=(1, 2), default=1)
+    args = parser.parse_args()
+    build = ROOT / ('build/ii' if args.scenario == 2 else 'build')
+    try:
+        files = packaged_files(build, args.scenario)
+    except (OSError, ValueError, KeyError) as error:
+        parser.exit(1, f'Cannot package Wizardry {args.scenario}: {error}\n')
     drive, _, _ = make_drive(build, 1, files)
     source = (FLEX / 'build/flex2.dsk').read_bytes()
     if len(source) != 2 * DRIVE_BYTES:

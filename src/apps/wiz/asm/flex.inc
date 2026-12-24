@@ -76,7 +76,10 @@ segment_sizes:
         .word 4740,3486,5736,5900,6334,5034,runner_size
         .endif
 
-; FMS sequential byte reads. All data remains on a private FLEX drive.
+; FMS sequential byte reads from the drive holding the W68 data files.
+        .ifndef W68_DATA_DRIVE
+        .equ W68_DATA_DRIVE, 1
+        .endif
 init_file_fcb:
         ldx #file_fcb
         ldab #0
@@ -99,7 +102,7 @@ clear_fcb_tail:
         stx file_fcb+12
         ldaa #'T'
         staa file_fcb+14
-        ldaa #1
+        ldaa #W68_DATA_DRIVE
         staa file_fcb+3
         rts
 load_segment:

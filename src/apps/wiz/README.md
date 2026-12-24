@@ -30,6 +30,19 @@ make run
 Let the C68 BIOS boot FLEX, then enter `1.W68A` at the FLEX prompt. Use an
 80×25 ANSI terminal and press any key at the splash screen to enter the Castle.
 
+### Standard FLEX image
+
+From `src`, run `make system` to include `W68A` on the standard system
+volume. The build automatically includes Wizardry when your local Scenario
+disk and the extracted files above are present. Use `make system WIZARDRY=2`
+to include Wizardry II with the disks described below, or
+`make system WIZARDRY=0` to build an image without game data.
+The standard image supports one scenario at a time. An image built with a
+scenario contains the local Apple II game code and data.
+
+Start from a fresh copy of the image and enter `W68A` at the FLEX prompt
+(`1.W68A` for the SRAM system volume in the SD-first layout).
+
 ### TCP console
 
 Run `make run-tcp`, then connect with `socat` from another terminal.

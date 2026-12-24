@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Build a 1 MiB FLEX disk with build provenance and link its RAM boot sector."""
+import argparse
 from pathlib import Path
 import json
 import hashlib
 import os
 import subprocess
+import sys
 from datetime import datetime, timezone
 import runpy
 from stories import story_files
@@ -12,6 +14,14 @@ from disk_layout import DRIVES, TRACKS, SECTORS, DRIVE_BYTES, LABELS, file_drive
 
 distribution_files = runpy.run_path(str(Path(__file__).with_name("source-disk.py")))["distribution_files"]
 floor_files = runpy.run_path(str(Path(__file__).resolve().parents[3] / "apps/rogue" / "generate_floors.py"))["floor_files"]
+
+APPS_DIR = Path(__file__).resolve().parents[3] / 'apps'
+APP_COMMANDS = {
+    'CHESS.CMD': APPS_DIR / 'chess68/CHESS.CMD',
+    'CRIB.CMD': APPS_DIR / 'crib/CRIB.CMD',
+    'FT.CMD': APPS_DIR / 'ft/FT.CMD',
+    'SCW.CMD': APPS_DIR / 'scw/SCW.CMD',
+}
 
 SECTOR = 256
 SECTORS_PER_TRACK = 16
@@ -62,7 +72,20 @@ def build_info(root, files):
     return info, ('\r'.join(lines) + '\r').encode('ascii')
 
 
-def make_image():
+def wizardry_files(root, edition):
+    scripts = APPS_DIR / 'wiz/scripts'
+    sys.path.insert(0, str(scripts))
+    try:
+        package = runpy.run_path(str(scripts / 'package.py'))
+        files = package['packaged_files'](root, edition)
+    except (OSError, ValueError, KeyError) as error:
+        raise SystemExit(f'Cannot package W68: {error}') from error
+    finally:
+        sys.path.remove(str(scripts))
+    return [(name, data) for name, data in files if name == 'W68A.CMD' or name.endswith('.DAT')]
+
+
+def make_image(edition):
     root = Path('build')
     z68 = (root / 'z68.bin').read_bytes()
     assert 0 < len(z68) <= 0x7E00 - 0x0300, 'Z68 overlaps its reserved stack or FLEX'
@@ -83,17 +106,22 @@ def make_image():
         ('FLEX2.SYS', binary_records((root / 'c68flex.bin').read_bytes(), 0xA100, 0xAD00)),
         ('MSBASIC.CMD', binary_records((root / 'msbasic.bin').read_bytes(), 0, 0)),
     ]
+    files.extend((name, path.read_bytes()) for name, path in APP_COMMANDS.items())
+    wizardry = wizardry_files(root, edition)
     files.extend(distribution_files())
     files.extend(floor_files())
     stories = story_files()
     fixtures = [(name, (root / name).read_bytes()) for name in
                 ('CZECH.DAT', 'VMBOOT.DAT', 'VMFAIL.DAT', 'VMLIMIT.DAT')]
-    info, stamp = build_info(root, files + stories + fixtures)
+    info, stamp = build_info(root, files + stories + fixtures + wizardry)
+    info['wizardry'] = edition
     files.append(('BUILD.TXT', stamp))
     image = bytearray()
     drives = []
     for drive in range(DRIVES):
         selected = [(name, payload) for name, payload in files if file_drive(name) == drive]
+        if drive == 0:
+            selected.extend(wizardry)
         if drive == 1:
             selected.extend(stories)
             for name in ('CZECH.DAT', 'VMBOOT.DAT', 'VMFAIL.DAT', 'VMLIMIT.DAT'):
@@ -164,4 +192,6 @@ def make_drive(root, drive, files):
     return image, manifest, SECTORS - next_free
 
 if __name__ == '__main__':
-    make_image()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--wizardry', type=int, choices=(0, 1, 2), default=0)
+    make_image(parser.parse_args().wizardry)

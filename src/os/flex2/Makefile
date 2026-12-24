@@ -20,7 +20,43 @@ CC := cc
 INFORM_SRC_DIR := ../../tools/inform6
 INFORM_SRCS := $(wildcard $(INFORM_SRC_DIR)/*.c $(INFORM_SRC_DIR)/*.h)
 EMU_DIR := ../../emu
-BASIC_SRC := ../../apps/basic680/c68basic.s
+APP_DIR := ../../apps
+BASIC_SRC := $(APP_DIR)/basic680/c68basic.s
+CHESS_CMD := $(APP_DIR)/chess68/CHESS.CMD
+CRIB_CMD := $(APP_DIR)/crib/CRIB.CMD
+FT_CMD := $(APP_DIR)/ft/FT.CMD
+SCW_CMD := $(APP_DIR)/scw/SCW.CMD
+APP_COMMANDS := $(CHESS_CMD) $(CRIB_CMD) $(FT_CMD) $(SCW_CMD)
+
+W68_DIR := $(APP_DIR)/wiz
+W68_FIRST_DISK := $(W68_DIR)/W68/disks/Scenario.dsk
+W68_EXTRACTED := $(W68_DIR)/W68/extracted
+W68_FIRST_FILES := $(addprefix $(W68_EXTRACTED)/,WIZARDRY.CODE SCENARIO.DATA SCENARIO.MESGS)
+W68_SEGMENTS := $(wildcard $(W68_EXTRACTED)/[0-9][0-9]_*.bin)
+WIZARDRY ?= $(if $(and $(wildcard $(W68_FIRST_DISK)),$(filter 3,$(words $(wildcard $(W68_FIRST_FILES)))),$(filter 15,$(words $(W68_SEGMENTS)))),1,0)
+ifneq ($(words $(filter 0 1 2,$(WIZARDRY))),1)
+$(error WIZARDRY must be 0, 1, or 2)
+endif
+ifeq ($(WIZARDRY),1)
+W68_DATA := $(W68_FIRST_DISK) $(W68_FIRST_FILES) $(W68_SEGMENTS) $(W68_EXTRACTED)
+else ifeq ($(WIZARDRY),2)
+W68_DATA := $(addprefix $(W68_DIR)/W68/disks/wizardry-ii/,Boot.dsk Scenario.dsk)
+W68_FLAGS := -D WIZARDRY_II=1
+endif
+W68_DATA_DRIVE := $(if $(filter sd-first,$(DRIVE_LAYOUT)),1,0)
+W68_TRANSLATIONS := $(W68_DIR)/build/spell-translations.inc
+W68_SOURCES := $(W68_DIR)/w68.s $(wildcard $(W68_DIR)/asm/*.inc) $(W68_DIR)/assets/splash.txt
+W68_PACKAGING := $(wildcard $(W68_DIR)/scripts/*.py) $(wildcard $(W68_DIR)/W68/*.py) \
+                 $(wildcard $(W68_DIR)/assets/W68-Gallery/*.txt) $(W68_DIR)/assets/W68-Gallery
+
+# Compare with the last successful image build. On hosts with second-resolution
+# make timestamps, two builds can otherwise miss a configuration change.
+IMAGE_CONFIG := $(DRIVE_LAYOUT) $(SOUND_BOARD_REV) $(WIZARDRY)
+ifneq ($(IMAGE_CONFIG),$(shell cat build/image-config 2>/dev/null))
+.PHONY: image-config-changed
+IMAGE_CONFIG_CHANGED := image-config-changed
+endif
+
 EMU_SRCS := $(wildcard $(EMU_DIR)/src/cpu/*.cpp $(EMU_DIR)/src/gen/*.g.cpp) $(addprefix $(EMU_DIR)/src/util/,symbols.cpp logging.cpp logBuffer.cpp)
 EMU_HEADERS := $(wildcard $(EMU_DIR)/src/cpu/*.h $(EMU_DIR)/src/gen/*.g.h $(EMU_DIR)/src/util/*.h)
 
@@ -52,10 +88,10 @@ build/drive-config.asm: force-drive-config tools/drive_config.py
 build/drive-config.h: build/drive-config.asm
 	@test -f $@ || $(PYTHON) tools/drive_config.py $(DRIVE_LAYOUT)
 
-build/c68flex.asm: build/flex21.asm tools/prepare-c68.py platform/console.asm platform/sound.asm platform/rtc.asm platform/ramdisk.asm platform/sdcard.asm platform/cmdcase.asm build/drive-config.asm
+build/c68flex.asm: build/flex21.asm tools/prepare-c68.py platform/console.asm platform/sound.asm platform/rtc.asm platform/ramdisk.asm platform/sdcard.asm platform/cmdcase.asm build/drive-config.asm $(IMAGE_CONFIG_CHANGED)
 	$(PYTHON) tools/prepare-c68.py
 
-build/c68flex.bin: build/c68flex.asm build/sound-board.cfg Makefile
+build/c68flex.bin: build/c68flex.asm build/sound-board.cfg Makefile $(IMAGE_CONFIG_CHANGED)
 	$(VASM_BIN) $(VASM_FLAGS) -DSOUND_BOARD_REV=$(SOUND_BOARD_REV) -L build/c68flex.lst -o $@ $<
 
 .PHONY: force-sound-board
@@ -130,20 +166,40 @@ build/video_demo.bin: platform/video_demo.s Makefile
 
 z68: image
 
-build/flex2.dsk: build/c68flex.bin build/msbasic.bin build/boot.bin build/z68.bin build/vera.bin build/boop.bin build/rogue.bin build/ladder.bin build/CZECH.DAT build/VMBOOT.DAT build/VMFAIL.DAT build/VMLIMIT.DAT tools/mkimage.py ../../apps/rogue/generate_floors.py tools/stories.py $(STORY_INPUTS) tools/disk_layout.py tools/source-disk.py 6800Flex/6800FLEX.DSK 6800Flex/6800UTL1.DSK 6800Flex/6800UTL2.DSK 6800Flex/GAMES_5.DSK 6800Flex/MYGAMES.DSK 6800Flex/XBASIC_1.DSK
-	$(PYTHON) tools/mkimage.py
+.PHONY: app-builds
+app-builds:
+
+$(APP_COMMANDS): app-builds
+	$(MAKE) -C $(@D) $(@F) VASM=$(abspath $(VASM_STD_BIN)) SOUND_BOARD_REV=$(SOUND_BOARD_REV)
+
+$(W68_TRANSLATIONS): app-builds
+	$(MAKE) -C $(W68_DIR) build/spell-translations.inc
+
+build/w68.bin: $(W68_SOURCES) $(W68_TRANSLATIONS) Makefile $(IMAGE_CONFIG_CHANGED)
+	@mkdir -p build
+	cd $(W68_DIR) && $(abspath $(VASM_STD_BIN)) $(W68_FLAGS) -D W68_DATA_DRIVE=$(W68_DATA_DRIVE) \
+	    -maxerrors=0 -Fbin -L $(abspath build/w68.lst) -o $(abspath $@) w68.s
+
+IMAGE_BINARIES := build/c68flex.bin build/msbasic.bin build/boot.bin build/z68.bin build/vera.bin \
+                  build/boop.bin build/rogue.bin build/ladder.bin build/w68.bin $(APP_COMMANDS)
+IMAGE_DATA := build/CZECH.DAT build/VMBOOT.DAT build/VMFAIL.DAT build/VMLIMIT.DAT $(W68_DATA)
+
+MAKE_IMAGE = $(PYTHON) -B tools/mkimage.py --wizardry $(WIZARDRY) && printf '%s\n' '$(IMAGE_CONFIG)' > build/image-config
+
+build/flex2.dsk: $(IMAGE_BINARIES) $(IMAGE_DATA) $(W68_PACKAGING) $(IMAGE_CONFIG_CHANGED) tools/mkimage.py ../../apps/rogue/generate_floors.py tools/stories.py $(STORY_INPUTS) tools/disk_layout.py tools/source-disk.py 6800Flex/6800FLEX.DSK 6800Flex/6800UTL1.DSK 6800Flex/6800UTL2.DSK 6800Flex/GAMES_5.DSK 6800Flex/MYGAMES.DSK 6800Flex/XBASIC_1.DSK
+	$(MAKE_IMAGE)
 
 # Explicitly discard generated disk contents even if an emulator saved a newer file.
-rebuild-image: build/c68flex.bin build/msbasic.bin build/boot.bin build/z68.bin build/vera.bin build/boop.bin build/rogue.bin build/ladder.bin build/CZECH.DAT build/VMBOOT.DAT build/VMFAIL.DAT build/VMLIMIT.DAT
-	$(PYTHON) tools/mkimage.py
-	$(PYTHON) tools/verify-image.py
+rebuild-image: $(IMAGE_BINARIES) $(IMAGE_DATA)
+	$(MAKE_IMAGE)
+	$(PYTHON) -B tools/verify-image.py
 
 # Regenerate co-produced files together if a standalone artifact was removed.
 image: build/flex2.dsk
-	@test -f build/FLEX2.SYS -a -f build/MSBASIC.CMD -a -f build/image.json || $(PYTHON) tools/mkimage.py
+	@test -f build/FLEX2.SYS -a -f build/MSBASIC.CMD -a -f build/W68A.CMD -a -f build/image.json || { $(MAKE_IMAGE); }
 
 verify-image: image tools/verify-image.py
-	$(PYTHON) tools/verify-image.py
+	$(PYTHON) -B tools/verify-image.py
 
 build/smoke: tests/smoke.cpp tests/flex_harness.h tests/z68.h tests/random.h tests/vars.h tests/input.h tests/status.h tests/dict.h tests/wrap.h tests/memory.h $(EMU_SRCS) $(EMU_HEADERS)
 	@mkdir -p build
@@ -199,7 +255,7 @@ test: all build/smoke build/acceptance build/sd-driver build/sd-test.dsk build/r
 	./build/acceptance
 	./build/rogue-test
 	./build/ladder-test build/ladder.bin build/ladder.lst
-	$(PYTHON) tools/verify-image.py build/smoke.dsk
+	$(PYTHON) -B tools/verify-image.py build/smoke.dsk
 
 clean:
 	rm -rf build

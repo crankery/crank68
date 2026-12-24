@@ -32,26 +32,47 @@ Progress is tracked as **initial development → PCB created → PCB built → c
 | [Instore](hw/Instore/) | Keyboard and microSD add-on | Initial development |
 | [Math](hw/Math/) | AMD AM9511 FPU | Initial development |
 | [Video](hw/Video/) | Video board | Initial development |
+| [C68.5](hw/C68.5/) | Backplane with onboard SRAM | PCB layout in repo |
+| [C68II](hw/C68II/) | Integrated M6800 system board | Design in progress |
+| [C68II+](hw/C68II+/) | C68II variant with DMA and interrupt-controller circuitry | Design in progress |
+| [CV4](hw/CV4/) | MIDI and control-voltage board. See the [SPI timing notes](src/docs/cv4-spi-timing.md). | Design in progress |
+| [Memex](hw/Memex/) | Banked SRAM card based on the 74LS612 memory mapper | PCB layout in repo |
+| [Test68](hw/Test68/) | M6800 test board | Design in progress |
+| [js](hw/js/) | Joystick board and enclosure | PCB ordered |
 
 ## Software
 
-The software for this project includes some old stuff and some new stuff. The old stuff is being "translated" into a VASM 6800 standard syntax while the new stuff is being written that way.
+The [system build guide](src/README.md) covers the build tools, disk images,
+and emulator options. From the repository root, run `make -C src run` to
+boot [FLEX 2](src/os/flex2/README.md) through [C68 BIOS](src/hw/roms/c68bios/README.md).
+Use `make -C src run-mikbug` to start in the [MIKBUG2 monitor](src/hw/roms/mikbug2/README.md).
 
 ### Emulator
 
-emu is a very basic M6800 emulator and is being used to verify software development. It isn't complete yet and will halt when it encounters an unimplemented instruction.
+The [M6800 emulator](src/emu/README.md) models C68 peripherals and memory,
+including the serial console, banked SRAM, SD interface, and sound board.
+For full-screen apps, start with `make -C src run TCP_PORT=6800 THROTTLE=1`
+and connect with an ANSI-capable terminal in raw TCP mode.
 
-It is designed to match the actual computer's IO and memory access and will do the minimum to make things appear as they will in reality. So, the ACIA status and control registers set the flags appropriately while the actual rate of transfer isn't worried about.
+### Applications
 
-### New Stuff
+| Application | FLEX command | Description |
+| --- | --- | --- |
+| [Microsoft BASIC](src/apps/basic680/readme.md) | `MSBASIC` | Altair 680 BASIC adapted for C68, with FLEX file I/O. |
+| [CHESS68](src/apps/chess68/README.md) | `CHESS` | Play either side against a 6800 chess engine with adjustable search depth. |
+| [Cribbage](src/apps/crib/README.md) | `CRIB` | Six-card cribbage against the computer, with automatic scoring. |
+| [FT](src/apps/ft/readme.md) | `FT` | Falling-block puzzle with SN76489AN music and sound effects. |
+| [Ladder](src/apps/ladder/README.md) | `LADDER` | Seven-level port of the CP/M platform game, with high scores. |
+| [Rogue](src/apps/rogue/README.md) | `ROGUE` | Dungeon exploration prototype with 26 floors. |
+| [Super Claudio World](src/apps/scw/readme.md) | `SCW` | ANSI side-scrolling prototype that requires Scroll Left support. |
+| [W68](src/apps/wiz/README.md) | `W68A` | Runs Wizardry or Wizardry II using Apple II disk images you supply. |
+| [Z68](src/apps/z68/README.md) | `Z68` | Version 3 Z-machine interpreter in development. Bring your own story files. |
 
-#### C68 BIOS
-
-### Old Stuff
-
-#### MIKBUG2
-
-#### Micro Basic
+All nine commands are on the standard FLEX system volume. W68 needs local
+game data. The build includes Wizardry when its extracted files are present.
+Build with `WIZARDRY=2` to use your Wizardry II disks or `WIZARDRY=0` to
+package the interpreter alone. For an existing emulator session, see the
+[instructions for starting from a fresh image](src/README.md#applications).
 
 ## Tools
 
@@ -63,7 +84,3 @@ Everything is being done using open source tools. This includes, but is not limi
 - galasm
 - minipro
 - GCC
-
-
-
-

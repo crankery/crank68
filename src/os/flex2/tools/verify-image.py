@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Independently walk the directory, files, records, and free-sector chain."""
+import json
 from pathlib import Path
 import sys
 import runpy
 from stories import story_files
+from mkimage import APP_COMMANDS
 from disk_layout import DRIVES, TRACKS, DRIVE_BYTES, SECTORS, file_drive
 
 
@@ -99,6 +101,19 @@ def verify(path):
             assert loaded and min(loaded) == 0x0300 and max(loaded) < 0x7E00, f'{name} exceeds application RAM'
         assert entry == entrypoint
         assert loaded == dict(enumerate(binary, base)), name
+    edition = json.loads(Path('build/image.json').read_text())['build']['wizardry']
+    expected_w68 = {'W68A.CMD'}
+    if edition:
+        expected_w68.update(f'W68{segment}.DAT' for segment in (0, 1, *range(7, 21)))
+        expected_w68.update(('W68PARTY.DAT', 'W68DIR.DAT', 'W68SCEN.DAT',
+                             'W68MESGS.DAT', 'W68ART.DAT'))
+    assert {name for name in disks[0] if name.startswith('W68')} == expected_w68
+    command_paths = dict(APP_COMMANDS)
+    command_paths.update((name, Path('build', name)) for name in expected_w68)
+    for name, source in command_paths.items():
+        expected = source.read_bytes()
+        actual = bytes(disks[0][name][1])
+        assert actual == expected + bytes((-len(expected)) % 252), f'Application file differs: {name}'
     source_files = runpy.run_path(str(Path(__file__).with_name('source-disk.py')))['distribution_files']()
     for name, expected in source_files:
         assert bytes(disks[file_drive(name)][name][1]) == expected, (

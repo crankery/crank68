@@ -1,8 +1,8 @@
 # C68 system build
 
-Source is grouped by purpose: `hw/` holds ROMs, GALs, board firmware, and video;
-`os/` holds FLEX; `apps/` holds BASIC, Ladder, Rogue, and Z68. Earlier
-experiments remain in `_deprecated/` for reference.
+Source is grouped by purpose. `hw/` holds ROMs, GALs, board firmware, and video.
+`os/` holds FLEX, and `apps/` holds the [FLEX applications](../README.md#applications).
+Earlier experiments remain in `_deprecated/` for reference.
 
 > The ROM, FLEX, emulator, and AVR firmware in this build use the
 > [Instore](../hw/Instore/) direct SD interface. The separate PIA SD daughterboard
@@ -58,6 +58,21 @@ the CPU. This uses the same persistent SRAM and SD session images. Continuous
 instruction tracing is off by default; add `TRACE=1` to `make run` to enable it.
 The emulator also runs without speed pacing by default; add `THROTTLE=1` to
 pace the CPU at roughly 1 MHz.
+
+## Applications
+
+The packaged SRAM image has all nine C68 application commands on its system
+volume. See the [application list](../README.md#applications) for controls and
+for apps that need local data or specific terminal support.
+
+To try the new apps while keeping your current session, copy the factory
+image to a new session file and boot it from this directory.
+
+```sh
+make system
+cp -n build/system/flex2.dsk build/apps-session.dsk
+make run SRAM_SESSION=build/apps-session.dsk TCP_PORT=6800 THROTTLE=1
+```
 
 `make test` also runs the MIKBUG boot, FLEX and emulator suites. `make` already
 runs FLEX image verification, direct SD protocol tests and AVR compilation. The test suite boots the real emulator and catalogs the SD drive

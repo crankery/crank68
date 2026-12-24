@@ -1,8 +1,12 @@
 # C68 FLEX 2
 
-`make` builds a C68 version of FLEX, packages `FLEX2.SYS`, `MSBASIC.CMD`, and historical utilities,
-and constructs a linked, formatted **1,048,576-byte SRAM image containing two 512 KiB disks** at
-`build/flex2.dsk`. The downloaded sources remain unchanged.
+`make` builds a C68 version of FLEX and packages it with the
+[C68 applications](../../../README.md#applications) and historical utilities.
+It constructs a linked, formatted **1,048,576-byte SRAM image containing two
+512 KiB disks** at `build/flex2.dsk`. The system volume contains `MSBASIC`,
+`CHESS`, `CRIB`, `FT`, `LADDER`, `ROGUE`, `SCW`, `W68A`, and `Z68`.
+The [W68 build instructions](../../apps/wiz/README.md#standard-flex-image)
+explain how to include local Wizardry or Wizardry II game data.
 
 Uses `../../tools/bin/vasm6800_oldstyle`, as in `../../apps/basic680`.
 BASIC is built from `../../apps/basic680/c68basic.s`; no sibling project files
@@ -44,10 +48,12 @@ The image contains **two SRAM drives, each 128 tracks × 16 sectors × 256 bytes
 Each track is one 4 KiB SRAM page. Both disks share the same 1 MiB image;
 the emulator still takes a single `--sram-image` argument.
 
-| Drive | Label | Contents | Files | Free sectors |
-| --- | --- | --- | --- | --- |
-| 0 | C68SYS | FLEX, Z68, utilities and BASIC interpreters/tools | 68 | 1616 |
-| 1 | C68DATA | BASIC games, local stories and user files | 40 | 569 |
+| Drive in the default layout | Label | Contents |
+| --- | --- | --- |
+| 0 | C68SYS | FLEX, C68 application commands, utilities, BASIC interpreters, and optional W68 data |
+| 1 | C68DATA | BASIC games, Rogue floors, local stories, and user files |
+
+`build/image.json` reports the file and free-sector counts for each volume.
 
 - Physical sector offset: `((drive * 128 + track) * 16 + sector - 1) * 256`.
 - SRAM drive numbers are 0–1, tracks are 0–127, and sectors are 1–16.
