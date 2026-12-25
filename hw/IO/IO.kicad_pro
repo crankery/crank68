@@ -526,7 +526,7 @@
       "gencad": "",
       "idf": "",
       "netlist": "",
-      "plot": "C68IO02_gerbers",
+      "plot": "io",
       "pos_files": "",
       "specctra_dsn": "",
       "step": "../3D/IO.step",

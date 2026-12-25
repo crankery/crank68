@@ -240,7 +240,7 @@
       "internal_id": "",
       "mfg": "",
       "mpn": "",
-      "sch_revision": ""
+      "sch_revision": "02"
     },
     "layer_pairs": [],
     "layer_presets": [],
@@ -526,7 +526,7 @@
       "gencad": "",
       "idf": "",
       "netlist": "",
-      "plot": "c68mega01",
+      "plot": "c68mega02",
       "pos_files": "",
       "specctra_dsn": "",
       "step": "../3D/Mega.step",
@@ -679,7 +679,7 @@
         "uuid": "c2f614e0-59f3-4965-8fae-e9c32622c27c"
       }
     ],
-    "used_designators": "",
+    "used_designators": "#PWR2-4,#PWR8-10,#PWR17-20,#PWR31-34,#FLG1",
     "variants": []
   },
   "sheets": [

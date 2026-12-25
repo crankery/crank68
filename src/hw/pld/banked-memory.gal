@@ -1,0 +1,21 @@
+GAL22V10
+C68MEGA2
+
+; Existing C68MEGA.01 U4 socket. Pin 14 is grounded.
+BUSOK IOSELN BANKSELN RW A7 A6 A5 A4 A3 A2 A1 GND
+A0 NC LOADH LOADL WEN OEN CSHN CSLN H7 L7 A12 VCC
+
+; Inhibit all strobes if both upstream address selects are low.
+LOADL = BUSOK * /IOSELN * BANKSELN * /RW * /A7 * /A6 * /A5 * /A4 * /A3 * /A2 * A1 * /A0
+LOADH = BUSOK * /IOSELN * BANKSELN * /RW * /A7 * /A6 * /A5 * /A4 * /A3 * /A2 * A1 * A0
+WEN = /BUSOK + BANKSELN + /IOSELN + RW
+OEN = /BUSOK + BANKSELN + /IOSELN + /RW
+
+; Keep the physical SRAM mapping from the schematic note.
+; Selected latch bit 7 = 1 selects U1 via U6; bit 7 = 0 selects U2 via U7.
+CSLN = /BUSOK + BANKSELN + /IOSELN + /A12 * /L7 + A12 * /H7
+CSHN = /BUSOK + BANKSELN + /IOSELN + /A12 * L7 + A12 * H7
+
+DESCRIPTION
+C68MEGA.02 U4 decoder for the 74HCT157 page-address revision.
+Verify the latch and SRAM timing on the bench.
