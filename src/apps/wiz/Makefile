@@ -1,6 +1,7 @@
 VASM := ../../tools/bin/vasm6800_std
 EMU := ../../emu
 FLEX := ../../os/flex2
+FLEX_IMAGE := $(FLEX)/build/flex2.dsk
 C68BIOS := ../../hw/roms/c68bios
 BIOS_ROM := $(C68BIOS)/c68.rom
 GALLERY := assets/W68-Gallery
@@ -21,8 +22,14 @@ build/w68.bin: w68.s $(wildcard asm/*.inc) assets/splash.txt build/spell-transla
 	mkdir -p build
 	$(VASM) -maxerrors=0 -Fbin -L build/w68.lst -o $@ $<
 
-build/wiz-test.dsk: build/w68.bin $(wildcard W68/extracted/*.bin) W68/extracted/WIZARDRY.CODE W68/extracted/SCENARIO.DATA W68/extracted/SCENARIO.MESGS scripts/package.py scripts/pack_message_text.py scripts/extract_display_text.py W68/wizdis.py $(GALLERY_FILES)
-	python3 scripts/package.py
+# The shared FLEX build may have last been configured for SD or EEPROM boot.
+# Both Wiz disks boot from SRAM drive 0 and load the game from SRAM drive 1.
+.PHONY: check-flex-image
+$(FLEX_IMAGE): check-flex-image
+	$(MAKE) -C $(FLEX) image DRIVE_LAYOUT=sram-first
+
+build/wiz-test.dsk: build/w68.bin $(wildcard W68/extracted/*.bin) W68/extracted/WIZARDRY.CODE W68/extracted/SCENARIO.DATA W68/extracted/SCENARIO.MESGS scripts/package.py scripts/pack_message_text.py scripts/extract_display_text.py W68/wizdis.py $(GALLERY_FILES) $(FLEX_IMAGE)
+	python3 -B scripts/package.py
 
 wizardry-ii: build/ii/wiz-test.dsk
 
@@ -30,8 +37,8 @@ build/ii/w68.bin: w68.s $(wildcard asm/*.inc) assets/splash.txt build/spell-tran
 	mkdir -p build/ii
 	$(VASM) -D WIZARDRY_II=1 -maxerrors=0 -Fbin -L build/ii/w68.lst -o $@ $<
 
-build/ii/wiz-test.dsk: build/ii/w68.bin $(WIZARDRY_II_DISKS) scripts/package.py W68/w68.py W68/wizdisk.py W68/wizdis.py $(GALLERY_FILES)
-	python3 scripts/package.py --scenario 2
+build/ii/wiz-test.dsk: build/ii/w68.bin $(WIZARDRY_II_DISKS) scripts/package.py W68/w68.py W68/wizdisk.py W68/wizdis.py $(GALLERY_FILES) $(FLEX_IMAGE)
+	python3 -B scripts/package.py --scenario 2
 
 test-ii: wizardry-ii build/prompt-test
 	python3 tests/verify_wizardry_ii.py
@@ -103,12 +110,10 @@ $(BIOS_ROM): $(wildcard $(C68BIOS)/*.s) $(C68BIOS)/c68.ln $(C68BIOS)/tools/build
 	$(MAKE) -C $(C68BIOS) all
 
 run: build/wiz-test.dsk $(BIOS_ROM)
-	python3 scripts/session.py --prepare
-	$(EMU)/build/bin/emu --load $(BIOS_ROM)@E000 --sram-image $(shell python3 scripts/session.py) $(EMU_TRACE)
+	image=$$(python3 scripts/session.py --prepare) && $(EMU)/build/bin/emu --load $(BIOS_ROM)@E000 --sram-image "$$image" $(EMU_TRACE)
 
 run-tcp: build/wiz-test.dsk $(BIOS_ROM)
-	python3 scripts/session.py --recover
-	$(EMU)/build/bin/emu --load $(BIOS_ROM)@E000 --sram-image $(shell python3 scripts/session.py) --tcp-console $(TCP_PORT) $(EMU_TRACE)
+	image=$$(python3 scripts/session.py --recover) && $(EMU)/build/bin/emu --load $(BIOS_ROM)@E000 --sram-image "$$image" --tcp-console $(TCP_PORT) $(EMU_TRACE)
 
 run-ii: wizardry-ii $(BIOS_ROM)
 	image=$$(python3 scripts/session.py --scenario 2 --prepare) && $(EMU)/build/bin/emu --load $(BIOS_ROM)@E000 --sram-image "$$image" $(EMU_TRACE)

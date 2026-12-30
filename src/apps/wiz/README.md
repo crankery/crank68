@@ -22,10 +22,12 @@ Wizardry manual for reference, supply your own copy. The build works without it.
 Build the C68 assembler and emulator first. Then use these commands from this directory.
 
 ```sh
-make -C ../../os/flex2 image
 make all
 make run
 ```
+
+The standalone Wiz targets build the shared FLEX image with the SRAM-first
+layout and package it with the scenario data.
 
 Let the C68 BIOS boot FLEX, then enter `1.W68A` at the FLEX prompt. Use an
 80×25 ANSI terminal and press any key at the splash screen to enter the Castle.

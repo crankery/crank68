@@ -269,7 +269,11 @@ invalidate_next:
         bne invalidate_next
         rts
 
-; Load the immutable floor record from drive 1. On a load error, leave the
+        .ifndef ROGUE_DATA_DRIVE
+        .equ ROGUE_DATA_DRIVE, 1
+        .endif
+
+; Load the immutable floor record from the data drive. On a load error, leave the
 ; dungeon cleanly rather than letting an incomplete map become playable.
 new_level:
         inc depth
@@ -301,7 +305,7 @@ clear_fcb_tail:
         inx
         decb
         bne clear_fcb_tail
-        ldaa #1
+        ldaa #ROGUE_DATA_DRIVE
         staa floor_fcb+3        ; data drive
         ldaa #'R'
         staa floor_fcb+4

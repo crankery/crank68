@@ -1,9 +1,13 @@
-; BIOS contract: copy track 0 sector 1 (image bytes 0..255) to $0100,
-; initialize the first ACIA for polling, then JMP $0100. No ROM calls.
+; BIOS contract: copy track 0 sector 1 to $0100, initialize ACIA, JMP $0100.
+; The EEPROM variant reads subsequent sectors through the ROM.
 ; LINK-compatible starting track and sector at offsets 5 and 6.
  org $0100
  bra BOOT
+ ifd EEPROM_BOOT
+ fcb $43,$36,$45
+ else
  fcb 0,0,0
+ endc
 LINKT fcb 0
 LINKS fcb 0
 BOOT SEI
@@ -38,6 +42,18 @@ TRANSFER JSR GETBYTE
  JMP 0,X
 GETBYTE TST REMAIN
  BNE HAVESECTOR
+ ifd EEPROM_BOOT
+ LDX BUDGET
+ BEQ BOOTERROR
+ DEX
+ STX BUDGET
+ LDAA LINKT
+ LDAB LINKS
+ LDX #$0200
+ JSR $F50F
+ BCS BOOTERROR
+ LDX #$0200
+ else
  LDAA LINKS
  BEQ BOOTERROR
  CMPA #16
@@ -51,6 +67,7 @@ GETBYTE TST REMAIN
  BCC BOOTERROR
  STAA $E002
  LDX PTR
+ endc
  LDAA 0,X
  STAA LINKT
  LDAA 1,X
@@ -68,7 +85,13 @@ HAVESECTOR LDX PTR
  STX PTR
  DEC REMAIN
  RTS
-BOOTERROR BRA BOOTERROR
+BOOTERROR
+ ifd EEPROM_BOOT
+ JMP $F515
+BUDGET fdb 1024
+ else
+ BRA BOOTERROR
+ endc
 PTR fdb 0
 DEST fdb 0
 COUNT fcb 0

@@ -66,9 +66,10 @@ the emulator still takes a single `--sram-image` argument.
   the SRAM backend implements this fixed two-drive layout.
 
 At the FLEX prompt, `CAT` catalogs drive 0. Use `CAT 1` for the SRAM data drive
-and `CAT 2` for the 1 MiB SD volume (updated MIKBUG ROM and Instore AVR required).
-On cold boot, FLEX reads the host-local date from the emulator's RP5C01A
-calendar at `$E070/$E071`. Without that device, it retains the original
+and `CAT 2` for the 1 MiB SD volume. The emulator uses the I²C expansion board
+with either startup ROM. MIKBUG also supports the Instore AVR on legacy hardware.
+On cold boot, FLEX tries the DS1307 over I²C, then the RP5C01A at
+`$E070/$E071`. Without a usable clock, it retains the original
 `DATE (MM,DD,YY)?` prompt. The calendar is read-only, so FLEX's `DATE` command
 can still set its in-memory date for the current session.
 The packaged `DATE.CMD` displays years `00–79` as 2000–2079 and `80–99` as
@@ -231,11 +232,13 @@ The C68 extension at `$BFF8–$BFF9` holds a wrapping 16-bit input-poll counter.
 Each iteration of the blocking console-input loop increments it, preserving
 FLEX's A/B/X input convention. It is an entropy source, not a wall-clock API;
 Z68 combines it with the FLEX date to seed normal random-number mode. Timer
-interrupts and the RTC are still unused. The counter is outside application RAM.
+interrupts remain disabled. The counter is outside application RAM.
 
 The added routines and scratch variables live at `$BF00`, in space freed by
 the removed floppy driver. Thin SD ROM adapters occupy `$A980..$A9FF`, after
-the complete startup FCB. The ROM transport reserves 18 bytes at `$9B00..$9B11`.
+the complete startup FCB. The direct ROM transport reserves `$9B00..$9B11`.
+The common I²C services start at `$F500` and share the direct transport's
+scratch area. They retain the boot EEPROM geometry at `$9B35`.
 This leaves `$A100` available for utility commands. The reference FLEX user-memory limit remains `$7FFF`.
 The platform preparation also corrects the historical `DRVX6` routine's final
 `TBA` to `TAB`, transferring the computed drive-times-six offset into B.

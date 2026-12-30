@@ -1,6 +1,13 @@
+; Prefer the expansion board's DS1307, then try the optional RP5C01A.
+C68DATE JSR I2CAVAILABLE
+ BCS C68LEGACYRTC
+ LDX #DATE
+ JSR $F509
+ BCS C68LEGACYRTC
+ JMP C68DATESET
 ; RP5C01A through address latch $E070 and 4-bit data port $E071.
 ; A missing device returns $FF at the data port, so retain manual entry.
-C68DATE LDAA #$D
+C68LEGACYRTC LDAA #$D
  STAA $E070
  LDAA #8
  STAA $E071

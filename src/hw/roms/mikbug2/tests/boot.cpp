@@ -39,7 +39,7 @@ struct Bus : IBus {
         if (a>=0xc000 && a<0xd000) return disk[size_t(page)*4096+(a&4095)];
         if (a==0xe010) return 2 | (input>=0 ? 1 : 0);
         if (a==0xe011) { require(input>=0,"Read empty ACIA"); auto c=input; input=-1; return c; }
-        if (a==0xe070 || a==0xe071) return 0xff;
+        if (a==0xe070 || a==0xe071 || a==0xe091) return 0xff;
         if (a>=0xe000 && a<0xe100) throw std::runtime_error("Unexpected I/O read "+std::to_string(a));
         return ram[a];
     }

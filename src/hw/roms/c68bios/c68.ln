@@ -32,6 +32,11 @@ SECTIONS
         *(.strings)
     } > ROM
 
+    .i2c_storage 0xF500 :
+    {
+        *(.i2c_storage)
+    } > ROM
+
     .boot 0xFFC0 :
     {
         *(.boot)

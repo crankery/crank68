@@ -20,6 +20,10 @@ assert n == 1, 'cold-start date prompt'
 s, n = re.subn(r'(?m)^(\s+JSR\s+PCRLF1\s+DO CRLF)$',
                r'C68DATESET\1', s)
 assert n == 1, 'date continuation'
+# The EEPROM layout keeps command lookup on drive 0 and default file I/O on SD.
+s, n = re.subn(r'(?m)^(WASN\s+FCB\s+)0(\s+WORKING DRIVE NUMBER)$',
+               r'\g<1>C68EEPROM*2\2', s)
+assert n == 1, 'working drive default'
 # Timer interrupts and timer writes are unavailable. Keep instruction sizes so
 # FLEX's original self-modifying operand offsets remain valid.
 s = s.replace('SPOOL1\tLDAA\tTIMERA+2\tCLEAR TIMER INTERRUPT',

@@ -8,7 +8,8 @@ instead of ROM; inspect them in the HEX/binary file or with an EPROM programmer.
 The ID is not a runtime CPU address. Set `ROM_VERSION=...` when building a new
 release. `SOURCE_DATE_EPOCH` can fix the build timestamp for reproducible images.
 
-Type `F` or `f` at the monitor prompt to cold boot FLEX 2 from banked SRAM.
+Type `F` or `f` at the monitor prompt to cold boot FLEX 2 from I²C EEPROM.
+With the first EEPROM absent, it boots from banked SRAM.
 Type `?`, `H`, or `h` to list the monitor commands.
 
 Monitor command letters are case insensitive. The EXORTAPE audio cassette command and its PIA tape routines have been
@@ -17,12 +18,12 @@ over the serial terminal connection.
 The same handoff is available at the fixed address `$FFC0` (`G FFC0`,
 or `JMP $FFC0` from a program). It does not return to its caller.
 
-Preload the raw disk image built by `src/os/flex2` into banked SRAM first.
-The routine masks interrupts, initializes the first ACIA at `$E010/$E011`
-for polling, selects SRAM page zero through `$E002`, copies its first
-256 bytes to `$0100–$01FF`, then jumps to `$0100`. The sector loader follows
-the linked FLEX system file and starts FLEX. No disk validation is performed
-by the ROM handoff; it requires a valid bootable image.
+The routine masks interrupts and initializes the first ACIA at `$E010/$E011`
+for polling. It checks the EEPROM geometry and required chips before loading
+the EEPROM bootstrap at `$0100`. An invalid EEPROM image returns to the
+monitor. For SRAM boot, preload the legacy raw disk image from `src/os/flex2`.
+The ROM copies its first sector from SRAM page zero to `$0100`. The selected
+bootstrap follows the linked system file and starts FLEX.
 
 Booting clobbers A, X, SP and the sector buffer. FLEX takes over the monitor
 workspace and stack. The NMI vector now jumps directly into MIKBUG's handler.

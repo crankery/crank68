@@ -1,7 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -11,6 +14,7 @@
 #include "acia.h"
 #include "pia.h"
 #include "sd.h"
+#include "i2c.h"
 #include "switches.h"
 #include "rtc.h"
 #include "sn76489.h"
@@ -47,6 +51,17 @@ public:
         auto sd = std::make_unique<Sd>(path);
         devices_.push_back(sd.get());
         sd_ = std::move(sd);
+    }
+
+    void attachI2c(const std::vector<std::string> &eepromImages, const std::optional<std::string> &sdImage,
+                   const std::optional<std::string> &sdDirectory = std::nullopt)
+    {
+        if (i2c_)
+            throw std::logic_error("I2C board is already attached");
+        auto i2c = std::make_unique<I2c>(eepromImages, sdImage, sdDirectory);
+        devices_.push_back(i2c.get());
+        devices_.erase(std::find(devices_.begin(), devices_.end(), &rtc_));
+        i2c_ = std::move(i2c);
     }
 
     Sn76489 *attachSoundBoard(unsigned revision, const uint32_t &cpuCycles,
@@ -103,5 +118,6 @@ private:
 
     std::vector<MemoryIODevice *> devices_;
     std::unique_ptr<Sd> sd_;
+    std::unique_ptr<I2c> i2c_;
     std::unique_ptr<Sn76489> sound_;
 };

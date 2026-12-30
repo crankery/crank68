@@ -19,7 +19,7 @@ LSTS := $(SRCS:%.s=%.lst)
 
 TARGET := $(NAME).rom
 LINKER_SCRIPT = ${NAME}.ln
-BUILD_SOURCES := $(wildcard *.s) $(LINKER_SCRIPT)
+BUILD_SOURCES := $(wildcard *.s) ../i2c-storage.inc $(LINKER_SCRIPT)
 
 .PHONY: all clean test
 
@@ -43,6 +43,7 @@ build_tag.inc: $(BUILD_SOURCES) tools/build_tag.py
 	$(PYTHON) tools/build_tag.py $@ $(BUILD_SOURCES)
 
 data.o: build_tag.inc
+i2c_storage.o: ../i2c-storage.inc
 
 %.o: %.s | 
 	$(VASM_BIN) -Fvobj -L $(@:.o=.lst) -o $@ $<

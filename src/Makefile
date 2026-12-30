@@ -4,6 +4,8 @@ SOUND_BOARD_REV ?= 1
 EMU_AUDIO := $(if $(filter 1,$(AUDIO)),--audio --sound-board-rev $(SOUND_BOARD_REV))
 SD_VOLUME ?= $(if $(filter sd-first,$(DRIVE_LAYOUT)),0,1)
 SRAM_SESSION := $(if $(filter sd-first,$(DRIVE_LAYOUT)),build/session-sram-sd-first.dsk,build/session.dsk)
+EEPROM_SD_IMAGE ?= build/eeprom/FLEX.DSK
+EEPROM_SRAM_IMAGE ?= build/eeprom/scratch.dsk
 GALASM := tools/GALasm/src/galasm
 GALASM_SOURCES := $(wildcard tools/GALasm/src/*.c tools/GALasm/src/*.h tools/GALasm/src/Makefile)
 GAL_SOURCES := $(wildcard hw/pld/*.gal)
@@ -55,19 +57,34 @@ else
 	$(MAKE) -C os/flex2 test DRIVE_LAYOUT=$(DRIVE_LAYOUT) SOUND_BOARD_REV=$(SOUND_BOARD_REV)
 endif
 	$(PYTHON) tools/test-sd-emu.py --drive-layout $(DRIVE_LAYOUT)
+	$(MAKE) -C hw/roms/c68bios all
+	$(PYTHON) tools/test-sd-emu.py --drive-layout $(DRIVE_LAYOUT) --bios
 	$(MAKE) -C emu test
 
 session: system
-	$(PYTHON) tools/prepare-session.py --drive-layout $(DRIVE_LAYOUT)
+	$(PYTHON) tools/prepare-session.py --drive-layout $(DRIVE_LAYOUT) --sram-image "$(SRAM_SESSION)"
 
 run: session
 	$(MAKE) -C hw/roms/c68bios all
-	build/system/emu --load hw/roms/c68bios/c68.rom@E000 --sram-image $(SRAM_SESSION) --sd-image build/session-sd-$(DRIVE_LAYOUT).dsk $(if $(TCP_PORT),--tcp-console $(TCP_PORT)) $(if $(filter 1,$(TRACE)),--trace) $(if $(filter 1,$(THROTTLE)),--throttle) $(EMU_AUDIO)
+	build/system/emu --load hw/roms/c68bios/c68.rom@E000 --sram-image "$(SRAM_SESSION)" --i2c-sd-image build/session-sd-$(DRIVE_LAYOUT).dsk $(if $(TCP_PORT),--tcp-console $(TCP_PORT)) $(if $(filter 1,$(TRACE)),--trace) $(if $(filter 1,$(THROTTLE)),--throttle) $(EMU_AUDIO)
 
 run-c68bios: run
 
 run-mikbug: session
-	build/system/emu --load build/system/mikbug2.rom@E000 --sram-image $(SRAM_SESSION) --sd-image build/session-sd-$(DRIVE_LAYOUT).dsk $(if $(TCP_PORT),--tcp-console $(TCP_PORT)) $(if $(filter 1,$(TRACE)),--trace) $(if $(filter 1,$(THROTTLE)),--throttle) $(EMU_AUDIO)
+	build/system/emu --load build/system/mikbug2.rom@E000 --sram-image "$(SRAM_SESSION)" --i2c-sd-image build/session-sd-$(DRIVE_LAYOUT).dsk $(if $(TCP_PORT),--tcp-console $(TCP_PORT)) $(if $(filter 1,$(TRACE)),--trace) $(if $(filter 1,$(THROTTLE)),--throttle) $(EMU_AUDIO)
+
+.PHONY: eeprom-system run-eeprom test-eeprom
+eeprom-system:
+	$(MAKE) -C os/flex2 eeprom-images DRIVE_LAYOUT=eeprom-first SOUND_BOARD_REV=$(SOUND_BOARD_REV)
+	$(MAKE) -C hw/roms/c68bios all
+	$(MAKE) -C emu all
+
+run-eeprom: eeprom-system
+	$(PYTHON) tools/run-eeprom.py --apps-image "$(EEPROM_SD_IMAGE)" --scratch-image "$(EEPROM_SRAM_IMAGE)" -- $(if $(TCP_PORT),--tcp-console $(TCP_PORT)) $(if $(filter 1,$(TRACE)),--trace) $(if $(filter 1,$(THROTTLE)),--throttle) $(EMU_AUDIO)
+
+test-eeprom: eeprom-system
+	$(MAKE) -C hw/roms/mikbug2 all SOUND_BOARD_REV=$(SOUND_BOARD_REV)
+	$(PYTHON) -B tools/test-eeprom-emu.py
 
 # Only these explicit targets contact (or display commands for) the programmer.
 program-avr: system

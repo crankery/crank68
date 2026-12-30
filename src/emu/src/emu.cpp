@@ -31,6 +31,10 @@ struct termios orig_termios_;
 
 std::optional<std::string> sram_image_;
 std::optional<std::string> sd_image_;
+bool i2c_enabled_ = false;
+std::vector<std::string> eeprom_images_;
+std::optional<std::string> i2c_sd_image_;
+std::optional<std::string> i2c_sd_directory_;
 std::optional<uint16_t> tcp_console_port_;
 std::unique_ptr<TcpConsole> tcp_console_;
 bool terminal_mode_set_ = false;
@@ -178,6 +182,28 @@ int parse_args(int argc, char **argv)
                 return 1;
             }
             sd_image_ = argv[++i];
+            continue;
+        }
+
+        if (arg == "--i2c")
+        {
+            i2c_enabled_ = true;
+            continue;
+        }
+
+        if (arg == "--eeprom-image" || arg == "--i2c-sd-image" || arg == "--i2c-sd-dir")
+        {
+            if (i + 1 >= argc || std::string_view(argv[i + 1]).substr(0, 2) == "--")
+            {
+                std::fprintf(stderr, "%s requires a path\n", arg.c_str());
+                return 1;
+            }
+            if (arg == "--eeprom-image")
+                eeprom_images_.emplace_back(argv[++i]);
+            else if (arg == "--i2c-sd-dir")
+                i2c_sd_directory_ = argv[++i];
+            else
+                i2c_sd_image_ = argv[++i];
             continue;
         }
 
@@ -625,17 +651,17 @@ int main(int argc, char **argv)
         }
     }
 
-    if (sd_image_)
+    try
     {
-        try
-        {
+        if (sd_image_)
             machine_.memory_io_->attachSdImage(*sd_image_);
-        }
-        catch (const std::exception &e)
-        {
-            std::fprintf(stderr, "%s\n", e.what());
-            return 1;
-        }
+        if (i2c_enabled_ || !eeprom_images_.empty() || i2c_sd_image_ || i2c_sd_directory_)
+            machine_.memory_io_->attachI2c(eeprom_images_, i2c_sd_image_, i2c_sd_directory_);
+    }
+    catch (const std::exception &e)
+    {
+        std::fprintf(stderr, "%s\n", e.what());
+        return 1;
     }
 
     // load all the binaries

@@ -4,9 +4,9 @@ Source is grouped by purpose. `hw/` holds ROMs, GALs, board firmware, and video.
 `os/` holds FLEX, and `apps/` holds the [FLEX applications](../README.md#applications).
 Earlier experiments remain in `_deprecated/` for reference.
 
-> The ROM, FLEX, emulator, and AVR firmware in this build use the
-> [Instore](../hw/Instore/) direct SD interface. The separate PIA SD daughterboard
-> in [legacy SD](_deprecated/sd/) and the VERA adapter remain as historical sources.
+> Emulator sessions use the [I²C expansion board](emu/README.md#i2c-expansion-board)
+> for SD and the clock. The packaged AVR firmware is for the
+> [Instore](../hw/Instore/) direct SD interface.
 
 From this directory (`src`), run `make`. It builds and verifies FLEX, MIKBUG2,
 every `hw/pld/*.gal`, the Instore SD AVR firmware and the emulator, then gathers matching outputs in
@@ -16,7 +16,7 @@ every `hw/pld/*.gal`, the Instore SD AVR firmware and the emulator, then gathers
 | --- | --- |
 | `mikbug2.rom` | 8 KiB C68 monitor ROM, mapped at `$E000–$FFFF` |
 | `flex2.dsk` | 1 MiB image for the two SRAM drives |
-| `FLEX.DSK` | 1 MiB FAT32 SD-card volume for the configured SD drive |
+| `FLEX.DSK` | 1 MiB raw FLEX volume stored as a file on the SD card |
 | `instore_sd.hex` | Instore ATmega328P-PU firmware, compiled for internal 8 MHz |
 | `avr-fuses.conf` | Minipro fuses for the internal 8 MHz clock |
 | `emu` | Host emulator executable |
@@ -43,7 +43,8 @@ uses `build/session-sram-sd-first.dsk`. The SD image is
 image is copied from its factory image only the first time; later runs preserve
 its files. Session preparation refreshes `FLEX2.SYS` in place when its build
 changes and saves a full image backup named `*.pre-flex-*` first. The emulator
-exposes the SD image through the Instore direct-register protocol.
+exposes the SD image through the ATtiny bridge and gets the date from the
+DS1307 on the same I²C bus.
 `make DRIVE_LAYOUT=sd-first run` puts SD at FLEX drive 0. C68 BIOS boots FLEX
 from SRAM automatically and enters its monitor on NMI; see
 [`hw/roms/c68bios/README.md`](hw/roms/c68bios/README.md). Use `make run-mikbug`
@@ -58,6 +59,39 @@ the CPU. This uses the same persistent SRAM and SD session images. Continuous
 instruction tracing is off by default; add `TRACE=1` to `make run` to enable it.
 The emulator also runs without speed pacing by default; add `THROTTLE=1` to
 pace the CPU at roughly 1 MHz.
+
+## EEPROM boot in the emulator
+
+Run `make run-eeprom` from `src`. C68 BIOS starts FLEX from the I²C EEPROMs,
+and FLEX gets its date from the DS1307.
+
+| FLEX drive | Contents |
+| --- | --- |
+| 0 | Read-only FLEX 2 system disk and tools in four 64 KiB EEPROM images |
+| 1 | Blank writable SRAM scratch volume on first launch |
+| 2 | Writable SD apps volume with the built applications and collected data |
+
+Use `CAT 0`, `CAT 1`, and `CAT 2` to see the three disks. System commands
+come from drive 0, and unqualified data files default to drive 2. Launch
+apps explicitly with commands such as `2.LADDER` or `2.Z68 2.ZORK1.DAT`
+when that story is present. Use a drive 1 prefix for scratch files.
+
+The writable images are `build/eeprom/FLEX.DSK` and
+`build/eeprom/scratch.dsk`. The launcher seeds them once. To launch with
+another 1 MiB FLEX apps image, use
+`make run-eeprom EEPROM_SD_IMAGE=/path/to/FLEX.DSK`.
+You can also put several 1 MiB FLEX images with DOS 8.3 `.DSK` names in the
+same directory. In FLEX, enter `MON`. At the C68 BIOS prompt, enter `SD` to
+list the images, `SD GAMES.DSK` to mount one, and `F` to return to FLEX.
+
+`make eeprom-system` produces `build/eeprom/system.dsk` and the four raw
+programmer files `chip0.bin` through `chip3.bin`, in socket order U3, U6,
+U7, U8. The system disk's geometry tells the ROM how many chips to probe.
+For physical bring-up, burn the matching monitor ROM and EEPROM files and
+copy the apps volume to the SD card as `/FLEX.DSK` on FAT32. Build the
+[ATtiny1614 sketch](hw/sd-i2c/sd-i2c.ino) with megaTinyCore and its bundled
+SD library for the board's fixed-sector, mount, and listing commands.
+See the [I2C protocol](emu/README.md#i2c-expansion-board).
 
 ## Applications
 
@@ -75,8 +109,9 @@ make run SRAM_SESSION=build/apps-session.dsk TCP_PORT=6800 THROTTLE=1
 ```
 
 `make test` also runs the MIKBUG boot, FLEX and emulator suites. `make` already
-runs FLEX image verification, direct SD protocol tests and AVR compilation. The test suite boots the real emulator and catalogs the SD drive
-through FLEX in the selected layout. The AVR hex is for ISP programming of an
+runs FLEX image verification, direct SD protocol tests and AVR compilation.
+The test suite boots both ROMs in the emulator, checks the DS1307 date, and reads
+and writes the I²C SD image through FLEX. The AVR hex is for ISP programming of an
 internal-8-MHz target;
 the build does not set clock fuses. See [SD firmware](hw/sd/README.md) and
 [MIKBUG ROM API](hw/roms/mikbug2/README.md#sd-bridge-rom-api).

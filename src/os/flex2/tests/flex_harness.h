@@ -56,6 +56,7 @@ struct Bus : IBus {
             return date[rtc_address]; // 02/29/24
         }
         if (a==0xe080 || a==0xe081) return 0; // Unattached direct SD device.
+        if (a==0xe091) return 0xff; // Unattached I2C expansion board.
         if (a>=0xe000 && a<0xe100) throw std::runtime_error("Unexpected I/O read "+std::to_string(a));
         return ram[a];
     }

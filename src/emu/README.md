@@ -71,7 +71,7 @@ DC-blocked digital mix. The board leaves READY disconnected.
 References include the [SN76489AN data sheet](https://whycan.com/files/members/3746/SN76489AN_-_Manual.pdf)
 and [MAME's SN76489A model](https://github.com/mamedev/mame/blob/master/src/devices/sound/sn76496.cpp).
 
-## SD interface
+## Legacy RTC and Instore SD interface
 
 The emulated Ricoh RP5C01A calendar uses an address latch at `$E070` and a
 4-bit data port at `$E071`. Select register `$D` and write mode `$8` to read
@@ -90,9 +90,63 @@ the AVR firmware's protocol parser, including INFO, STATUS, checksums and
 sector addresses, including the RX/TX sequence acknowledgments.
 
 From `src`, `make run` prepares separate writable SRAM and SD session images
-and passes both to the emulator. `make DRIVE_LAYOUT=sd-first run` puts SD at
+and passes the SD image to the I²C expansion board. `make DRIVE_LAYOUT=sd-first run` puts SD at
 FLEX drive 0 and keeps the two SRAM volumes at drives 1 and 2. MIKBUG's `F`
 command still starts from physical SRAM; SD boot is a separate step.
+
+## I2C expansion board
+
+Use `--i2c` to enable the expansion board without any storage images.
+The DS1307 at 7-bit address `$68` exposes the host's local date and time
+in 24-hour BCD. Each read transaction gets one calendar snapshot. The
+control register and the 56 bytes of RTC RAM are writable for the
+current emulator session. The calendar remains tied to the host clock.
+
+Pass `--eeprom-image` once per populated socket, in order from U3 through U8
+(U3, U6, U7, U8). Each file is one raw 64 KiB EEPROM programmer image. The
+emulator exposes the chips read-only at the 7-bit addresses `$50` through
+`$53`. Higher unpopulated sockets return NACK.
+
+Pass `--i2c-sd-image` to mount a writable host file as `/FLEX.DSK` on the
+ATtiny bridge at 7-bit address `$55`. Use a working copy of the image. The
+bridge accepts the [ATtiny sketch](../hw/sd-i2c/sd-i2c.ino) file commands.
+`F` selects the filename, `R` reads, `S` reads a four-byte
+big-endian size, `A` appends, and `W` truncates the image before writing.
+Send the command and use a repeated START to read the response for `R` or
+`S`. Writes reach the host file when the transaction stops.
+
+FLEX uses the ROM's fixed-sector commands. They require a 1 MiB image and
+use the standard geometry of 128 tracks and 32 sectors per track.
+
+| Command | Transfer |
+| --- | --- |
+| `I` | ACK if the mounted image has the expected size |
+| `B` | Send track (0–127) and sector (1–32), then use repeated START to read 256 bytes |
+| `P` | Send track and sector, then 256 bytes. The last byte is acknowledged after the write is flushed. |
+| `M` | Send an 8.3 `.DSK` filename followed by NUL. An ACK on NUL means the image was mounted. |
+| `G` | Read the mounted filename. An empty name means the selected image is unavailable. |
+| `L` | Read the first eligible image filename in the card's root directory. |
+| `N` | Read the next eligible image filename. An empty name marks the end of the list. |
+
+The AVR sketch and emulator share the command parser. Read each name as
+13 bytes, NUL padded, after a repeated START. Mount and listing check both
+the 1 MiB file size and the FLEX geometry in the System Information Record.
+`I`, `B`, and `P` use the currently selected image. Selection starts at
+`FLEX.DSK` when the bridge starts and persists across a FLEX reboot.
+
+`--i2c-sd-dir path` exposes additional images to the guest from a host directory.
+`--i2c-sd-image path` explicitly supplies the initial `FLEX.DSK`, even if its
+host filename differs. The EEPROM launcher uses the apps image's directory.
+Enter `MON` in FLEX, then `SD` at the C68 BIOS prompt to list the files or
+`SD GAMES.DSK` to select one. Enter `F` to boot FLEX with the new drive 2.
+
+Each of these options enables the PCF8584 at `$E090` (S0) and `$E091` (S1).
+The model implements polled transactions, including ACK/NACK, repeated START,
+and the controller's dummy read before incoming data. Transfers complete at
+register access. The SD backing file represents the file on the card's FAT
+volume. The expansion board replaces the RP5C01A in an I²C emulator session.
+From `src`, run `make run` or `make run-mikbug` to refresh the FLEX system file
+on the saved SRAM image and boot using I²C SD and the DS1307.
 
 ## TCP console
 

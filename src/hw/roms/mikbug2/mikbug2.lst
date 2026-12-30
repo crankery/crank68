@@ -4,9 +4,10 @@ Sections:
 02: "org0003:f000" (F000-F21A)
 03: "org0004:f300" (F300-F33C)
 04: "org0005:f350" (F350-F477)
-05: "org0006:ff80" (FF80-FF9F)
-06: "org0007:ffc0" (FFC0-FFE0)
-07: "org0008:fff8" (FFF8-0)
+05: "org0006:f500" (F500-F7F9)
+06: "org0007:ff80" (FF80-FF9F)
+07: "org0008:ffc0" (FFC0-FFE6)
+08: "org0009:fff8" (FFF8-0)
 
 
 Source: "mikbug2.s"
@@ -177,9 +178,9 @@ Source: "build/rom-id.s"
 00:E010 524F4D2056455253	     3:     .byte "ROM VERSION 1",0
 00:E018 494F4E2031
 00:E01D 00
-00:E01E 4255494C54203230	     4:     .byte "BUILT 2026-12-23 23:26 UTC",0
-00:E026 32362D31322D3233
-00:E02E 2032333A32362055
+00:E01E 4255494C54203230	     4:     .byte "BUILT 2026-12-28 02:15 UTC",0
+00:E026 32362D31322D3238
+00:E02E 2030323A31352055
 00:E036 5443
 00:E038 00
 00:E039 5344204142492033	     5:     .byte "SD ABI 3",0
@@ -1619,58 +1620,528 @@ Source: "help.s"
 
 Source: "mikbug2.s"
                         	  1090: 
-                        	  1091: ; Keep existing monitor entry addresses stable by extending dispatch here.
-                        	  1092:             .org 0xff80
-                        	  1093: flexdispatch:
-05:FF80 C161            	  1094:             cmpb #0x61                  ; fold lowercase command letters
-05:FF82 2506            	  1095:             bcs flexcommand
-05:FF84 C17A            	  1096:             cmpb #0x7a
-05:FF86 2202            	  1097:             bhi flexcommand
-05:FF88 C020            	  1098:             subb #0x20
-                        	  1099: flexcommand:
-05:FF8A C13F            	  1100:             cmpb #0x3f                  ; ? - show commands
-05:FF8C 270E            	  1101:             beq flexhelp
-05:FF8E C148            	  1102:             cmpb #0x48                  ; H/h - show commands
-05:FF90 270A            	  1103:             beq flexhelp
-05:FF92 C146            	  1104:             cmpb #0x46                  ; F - boot FLEX
-05:FF94 272A            	  1105:             beq flexboot
-05:FF96 CEE10D          	  1106:             ldx #fctabl
-05:FF99 7EE2DA          	  1107:             jmp nxtchr
-05:FF9C 7EF350          	  1108: flexhelp:   jmp help_command
-                        	  1109: 
-                        	  1110: ; FLEX 2 cold boot entry. Fixed address for JMP/JSR callers and G FFC0.
-                        	  1111: ; Does not return: FLEX replaces monitor workspace/stack. Requires a
-                        	  1112: ; preloaded raw FLEX SRAM disk, as built by src/os/flex2. A, X and SP clobbered.
-                        	  1113: ; The sector loader sets its own stack; no monitor RAM or stack is needed.
-                        	  1114:             .org 0xffc0
-06:FFC0 0F              	  1115: flexboot:   sei
-06:FFC1 8603            	  1116:             ldaa #3                     ; reset first MC6850
-06:FFC3 B7E010          	  1117:             staa acias
-06:FFC6 8611            	  1118:             ldaa #0x11                  ; polling, 8 data bits, 2 stop bits
-06:FFC8 B7E010          	  1119:             staa acias
-06:FFCB 7FE002          	  1120:             clr 0xe002                  ; select SRAM page zero
-06:FFCE 8E01FF          	  1121:             lds #0x01ff                 ; copy backwards using stack stores
-06:FFD1 CEC100          	  1122:             ldx #0xc100
-06:FFD4 09              	  1123: flexcopy:   dex
-06:FFD5 A600            	  1124:             ldaa 0,x
-06:FFD7 36              	  1125:             psha
-06:FFD8 8CC000          	  1126:             cpx #0xc000
-06:FFDB 26F7            	  1127:             bne flexcopy
-06:FFDD 7E0100          	  1128:             jmp 0x0100                  ; linked boot sector owns the machine
-                        	  1129: 
-                        	  1130: ; 
-                        	  1131: ; interrupt vectors 
-                        	  1132: ; 
-                        	  1133:             .org 0xFFF8
-                        	  1134: 
-07:FFF8 E100            	  1135:             .word io
-07:FFFA E108            	  1136:             .word sfei
-07:FFFC E105            	  1137:             .word powdwn
-07:FFFE E276            	  1138:             .word start
-                        	  1139: 
+                        	  1091:             .org 0xf500
+                        	  1092:             .include "../i2c-storage.inc"
+
+Source: "../i2c-storage.inc"
+                        	     1: ; Common C68 ROM services for the polled PCF8584 expansion board.
+                        	     2: ; Fixed ABI at $F500. SD READ/WRITE take A=track, B=sector, X=buffer.
+                        	     3: ; READY preserves X. SD returns B=0/Z=1/C=0 or B=$10/Z=0/C=1.
+                        	     4: ; DATE takes X pointing at three bytes, returns C=0 and binary month/day/year,
+                        	     5: ; or C=1 without changing those bytes. These services are not reentrant.
+                        	     6:     .equ I2CDATA, 0xe090
+                        	     7:     .equ I2CCTL,  0xe091
+                        	     8: ; The two ROM transports share scratch and are never called concurrently.
+                        	     9: ; W68 uses $9B27..$9B33 for live code.
+                        	    10:     .equ I2CCOUNT, 0x9b00
+                        	    11:     .equ I2CWAITOUT, 0x9b01
+                        	    12:     .equ I2CTRACK, 0x9b02
+                        	    13:     .equ I2CSECTOR, 0x9b03
+                        	    14:     .equ I2CDEST, 0x9b04
+                        	    15:     .equ I2CCALENDAR, 0x9b06
+                        	    16:     .equ I2CTENS, 0x9b0d
+                        	    17:     .equ I2CEEADDR, 0x9b0e
+                        	    18: ; Only the detected EEPROM geometry must survive between ROM calls.
+                        	    19:     .equ I2CEELAST, 0x9b35
+                        	    20: 
+05:F500 7EF5B7          	    21:     jmp i2c_sd_read
+05:F503 7EF5D4          	    22:     jmp i2c_sd_write
+05:F506 7EF5A4          	    23:     jmp i2c_sd_ready
+05:F509 7EF611          	    24:     jmp i2c_date
+05:F50C 49              	    25:     .byte 0x49,0x32,1
+05:F50D 32
+05:F50E 01
+05:F50F 7EF698          	    26:     jmp i2c_eeprom_read          ; $F50F: same register ABI as SD READ
+05:F512 7EF6EC          	    27:     jmp i2c_eeprom_boot          ; $F512: boot if present, return if absent
+05:F515 7EF762          	    28:     jmp i2c_boot_error           ; $F515: return a failed boot to the monitor
+                        	    29: 
+                        	    30: i2c_stop:
+05:F518 86C3            	    31:     ldaa #0xc3
+05:F51A B7E091          	    32:     staa I2CCTL
+05:F51D 39              	    33:     rts
+                        	    34: 
+                        	    35: ; Wait for PIN to clear. Preserve B and X for buffer and loop counters.
+                        	    36: i2c_wait:
+05:F51E 37              	    37:     pshb
+05:F51F 8640            	    38:     ldaa #64
+05:F521 B79B01          	    39:     staa I2CWAITOUT
+                        	    40: i2c_wait_outer:
+05:F524 5F              	    41:     clrb
+                        	    42: i2c_wait_inner:
+05:F525 B6E091          	    43:     ldaa I2CCTL
+05:F528 2A0B            	    44:     bpl i2c_byte_done
+05:F52A 5A              	    45:     decb
+05:F52B 26F8            	    46:     bne i2c_wait_inner
+05:F52D 7A9B01          	    47:     dec I2CWAITOUT
+05:F530 26F2            	    48:     bne i2c_wait_outer
+05:F532 33              	    49:     pulb
+05:F533 0D              	    50:     sec
+05:F534 39              	    51:     rts
+                        	    52: i2c_byte_done:
+05:F535 33              	    53:     pulb
+05:F536 0C              	    54:     clc
+05:F537 39              	    55:     rts
+                        	    56: 
+                        	    57: i2c_send:
+05:F538 B7E090          	    58:     staa I2CDATA
+                        	    59: i2c_tx_wait:
+05:F53B 8DE1            	    60:     bsr i2c_wait
+05:F53D 2505            	    61:     bcs i2c_tx_return
+05:F53F 8518            	    62:     bita #0x18
+05:F541 2701            	    63:     beq i2c_tx_return
+05:F543 0D              	    64:     sec
+                        	    65: i2c_tx_return:
+05:F544 39              	    66:     rts
+                        	    67: 
+                        	    68: ; Initialize the 12 MHz oscillator divider for a 90 kHz I2C bus.
+                        	    69: ; A contains the address byte for an initial START.
+                        	    70: i2c_start:
+05:F545 36              	    71:     psha
+05:F546 8680            	    72:     ldaa #0x80
+05:F548 B7E091          	    73:     staa I2CCTL
+05:F54B 8630            	    74:     ldaa #0x30
+05:F54D B7E090          	    75:     staa I2CDATA
+05:F550 86A0            	    76:     ldaa #0xa0
+05:F552 B7E091          	    77:     staa I2CCTL
+05:F555 861C            	    78:     ldaa #0x1c
+05:F557 B7E090          	    79:     staa I2CDATA
+05:F55A 86C1            	    80:     ldaa #0xc1
+05:F55C B7E091          	    81:     staa I2CCTL
+05:F55F 32              	    82:     pula
+05:F560 B7E090          	    83:     staa I2CDATA
+05:F563 86C5            	    84:     ldaa #0xc5
+05:F565 B7E091          	    85:     staa I2CCTL
+05:F568 20D1            	    86:     bra i2c_tx_wait
+                        	    87: 
+                        	    88: i2c_restart_read:
+05:F56A C645            	    89:     ldab #0x45
+05:F56C F7E091          	    90:     stab I2CCTL
+05:F56F 20C7            	    91:     bra i2c_send
+                        	    92: 
+                        	    93: ; The first S0 read primes the receive latch. Read the final byte after STOP.
+                        	    94: ; X is the buffer, I2CCOUNT is 2..255 or zero for 256.
+                        	    95: i2c_read_bytes:
+05:F571 B6E090          	    96:     ldaa I2CDATA
+                        	    97: i2c_read_loop:
+05:F574 8DA8            	    98:     bsr i2c_wait
+05:F576 2521            	    99:     bcs i2c_read_return
+05:F578 7A9B00          	   100:     dec I2CCOUNT
+05:F57B 2714            	   101:     beq i2c_read_last
+05:F57D B69B00          	   102:     ldaa I2CCOUNT
+05:F580 8101            	   103:     cmpa #1
+05:F582 2605            	   104:     bne i2c_read_next
+05:F584 8640            	   105:     ldaa #0x40
+05:F586 B7E091          	   106:     staa I2CCTL
+                        	   107: i2c_read_next:
+05:F589 B6E090          	   108:     ldaa I2CDATA
+05:F58C A700            	   109:     staa 0,x
+05:F58E 08              	   110:     inx
+05:F58F 20E3            	   111:     bra i2c_read_loop
+                        	   112: i2c_read_last:
+05:F591 8D85            	   113:     bsr i2c_stop
+05:F593 B6E090          	   114:     ldaa I2CDATA
+05:F596 A700            	   115:     staa 0,x
+05:F598 0C              	   116:     clc
+                        	   117: i2c_read_return:
+05:F599 39              	   118:     rts
+                        	   119: 
+                        	   120: i2c_sd_error:
+05:F59A BDF518          	   121:     jsr i2c_stop
+05:F59D C610            	   122:     ldab #0x10
+05:F59F 0D              	   123:     sec
+05:F5A0 39              	   124:     rts
+                        	   125: i2c_sd_ok:
+05:F5A1 5F              	   126:     clrb
+05:F5A2 0C              	   127:     clc
+05:F5A3 39              	   128:     rts
+                        	   129: 
+                        	   130: ; FLEX block commands target the existing /FLEX.DSK without changing its size.
+                        	   131: i2c_sd_ready:
+05:F5A4 86AA            	   132:     ldaa #0xaa
+05:F5A6 BDF545          	   133:     jsr i2c_start
+05:F5A9 25EF            	   134:     bcs i2c_sd_error
+05:F5AB 8649            	   135:     ldaa #0x49                  ; I = check for a usable image
+05:F5AD BDF538          	   136:     jsr i2c_send
+05:F5B0 25E8            	   137:     bcs i2c_sd_error
+05:F5B2 BDF518          	   138:     jsr i2c_stop
+05:F5B5 20EA            	   139:     bra i2c_sd_ok
+                        	   140: 
+                        	   141: i2c_sd_read:
+05:F5B7 B79B02          	   142:     staa I2CTRACK
+05:F5BA F79B03          	   143:     stab I2CSECTOR
+05:F5BD C642            	   144:     ldab #0x42                  ; B = read a block
+05:F5BF 8D34            	   145:     bsr i2c_sd_request
+05:F5C1 25D7            	   146:     bcs i2c_sd_error
+05:F5C3 86AB            	   147:     ldaa #0xab
+05:F5C5 BDF56A          	   148:     jsr i2c_restart_read
+05:F5C8 25D0            	   149:     bcs i2c_sd_error
+05:F5CA 7F9B00          	   150:     clr I2CCOUNT
+05:F5CD BDF571          	   151:     jsr i2c_read_bytes
+05:F5D0 25C8            	   152:     bcs i2c_sd_error
+05:F5D2 20CD            	   153:     bra i2c_sd_ok
+                        	   154: 
+                        	   155: i2c_sd_write:
+05:F5D4 B79B02          	   156:     staa I2CTRACK
+05:F5D7 F79B03          	   157:     stab I2CSECTOR
+05:F5DA C650            	   158:     ldab #0x50                  ; P = write a block
+05:F5DC 8D17            	   159:     bsr i2c_sd_request
+05:F5DE 25BA            	   160:     bcs i2c_sd_error
+05:F5E0 7F9B00          	   161:     clr I2CCOUNT
+                        	   162: i2c_sd_write_loop:
+05:F5E3 A600            	   163:     ldaa 0,x
+05:F5E5 BDF538          	   164:     jsr i2c_send
+05:F5E8 25B0            	   165:     bcs i2c_sd_error
+05:F5EA 08              	   166:     inx
+05:F5EB 7A9B00          	   167:     dec I2CCOUNT
+05:F5EE 26F3            	   168:     bne i2c_sd_write_loop
+05:F5F0 BDF518          	   169:     jsr i2c_stop
+05:F5F3 20AC            	   170:     bra i2c_sd_ok
+                        	   171: 
+                        	   172: i2c_sd_request:
+05:F5F5 86AA            	   173:     ldaa #0xaa
+05:F5F7 BDF545          	   174:     jsr i2c_start
+05:F5FA 2514            	   175:     bcs i2c_sd_request_done
+05:F5FC 17              	   176:     tba
+05:F5FD BDF538          	   177:     jsr i2c_send
+05:F600 250E            	   178:     bcs i2c_sd_request_done
+05:F602 B69B02          	   179:     ldaa I2CTRACK
+05:F605 BDF538          	   180:     jsr i2c_send
+05:F608 2506            	   181:     bcs i2c_sd_request_done
+05:F60A B69B03          	   182:     ldaa I2CSECTOR
+05:F60D 7EF538          	   183:     jmp i2c_send
+                        	   184: i2c_sd_request_done:
+05:F610 39              	   185:     rts
+                        	   186: 
+                        	   187: i2c_date:
+05:F611 FF9B04          	   188:     stx I2CDEST
+05:F614 86D0            	   189:     ldaa #0xd0
+05:F616 BDF545          	   190:     jsr i2c_start
+05:F619 255B            	   191:     bcs i2c_date_error
+05:F61B 4F              	   192:     clra
+05:F61C BDF538          	   193:     jsr i2c_send
+05:F61F 2555            	   194:     bcs i2c_date_error
+05:F621 86D1            	   195:     ldaa #0xd1
+05:F623 BDF56A          	   196:     jsr i2c_restart_read
+05:F626 254E            	   197:     bcs i2c_date_error
+05:F628 8607            	   198:     ldaa #7
+05:F62A B79B00          	   199:     staa I2CCOUNT
+05:F62D CE9B06          	   200:     ldx #I2CCALENDAR
+05:F630 BDF571          	   201:     jsr i2c_read_bytes
+05:F633 2541            	   202:     bcs i2c_date_error
+05:F635 7D9B06          	   203:     tst I2CCALENDAR              ; CH set means the clock is halted.
+05:F638 2B3C            	   204:     bmi i2c_date_error
+05:F63A B69B0B          	   205:     ldaa I2CCALENDAR+5
+05:F63D 8D3C            	   206:     bsr i2c_decode_bcd
+05:F63F 2535            	   207:     bcs i2c_date_error
+05:F641 8101            	   208:     cmpa #1
+05:F643 2531            	   209:     bcs i2c_date_error
+05:F645 810C            	   210:     cmpa #12
+05:F647 222D            	   211:     bhi i2c_date_error
+05:F649 B79B0B          	   212:     staa I2CCALENDAR+5
+05:F64C B69B0A          	   213:     ldaa I2CCALENDAR+4
+05:F64F 8D2A            	   214:     bsr i2c_decode_bcd
+05:F651 2523            	   215:     bcs i2c_date_error
+05:F653 8101            	   216:     cmpa #1
+05:F655 251F            	   217:     bcs i2c_date_error
+05:F657 811F            	   218:     cmpa #31
+05:F659 221B            	   219:     bhi i2c_date_error
+05:F65B B79B0A          	   220:     staa I2CCALENDAR+4
+05:F65E B69B0C          	   221:     ldaa I2CCALENDAR+6
+05:F661 8D18            	   222:     bsr i2c_decode_bcd
+05:F663 2511            	   223:     bcs i2c_date_error
+05:F665 FE9B04          	   224:     ldx I2CDEST
+05:F668 A702            	   225:     staa 2,x
+05:F66A B69B0B          	   226:     ldaa I2CCALENDAR+5
+05:F66D A700            	   227:     staa 0,x
+05:F66F B69B0A          	   228:     ldaa I2CCALENDAR+4
+05:F672 A701            	   229:     staa 1,x
+05:F674 0C              	   230:     clc
+05:F675 39              	   231:     rts
+                        	   232: i2c_date_error:
+05:F676 BDF518          	   233:     jsr i2c_stop
+05:F679 0D              	   234:     sec
+05:F67A 39              	   235:     rts
+                        	   236: 
+                        	   237: i2c_decode_bcd:
+05:F67B 16              	   238:     tab
+05:F67C C40F            	   239:     andb #0x0f
+05:F67E C109            	   240:     cmpb #9
+05:F680 2214            	   241:     bhi i2c_bcd_invalid
+05:F682 44              	   242:     lsra
+05:F683 44              	   243:     lsra
+05:F684 44              	   244:     lsra
+05:F685 44              	   245:     lsra
+05:F686 8109            	   246:     cmpa #9
+05:F688 220C            	   247:     bhi i2c_bcd_invalid
+05:F68A 48              	   248:     asla
+05:F68B B79B0D          	   249:     staa I2CTENS
+05:F68E 48              	   250:     asla
+05:F68F 48              	   251:     asla
+05:F690 BB9B0D          	   252:     adda I2CTENS
+05:F693 1B              	   253:     aba
+05:F694 0C              	   254:     clc
+05:F695 39              	   255:     rts
+                        	   256: i2c_bcd_invalid:
+05:F696 0D              	   257:     sec
+05:F697 39              	   258:     rts
+                        	   259: 
+                        	   260: i2c_eeprom_read:
+05:F698 B19B35          	   261:     cmpa I2CEELAST
+05:F69B 224C            	   262:     bhi i2c_eeprom_error
+                        	   263: i2c_eeprom_raw_read:
+05:F69D 8140            	   264:     cmpa #64
+05:F69F 2448            	   265:     bhs i2c_eeprom_error
+05:F6A1 C101            	   266:     cmpb #1
+05:F6A3 2544            	   267:     blo i2c_eeprom_error
+05:F6A5 C110            	   268:     cmpb #16
+05:F6A7 2240            	   269:     bhi i2c_eeprom_error
+05:F6A9 B79B02          	   270:     staa I2CTRACK
+05:F6AC 5A              	   271:     decb
+05:F6AD F79B03          	   272:     stab I2CSECTOR
+05:F6B0 44              	   273:     lsra
+05:F6B1 44              	   274:     lsra
+05:F6B2 44              	   275:     lsra
+05:F6B3 44              	   276:     lsra
+05:F6B4 48              	   277:     asla
+05:F6B5 8AA0            	   278:     oraa #0xa0
+05:F6B7 B79B0E          	   279:     staa I2CEEADDR
+05:F6BA BDF545          	   280:     jsr i2c_start
+05:F6BD 252A            	   281:     bcs i2c_eeprom_error
+05:F6BF B69B02          	   282:     ldaa I2CTRACK
+05:F6C2 48              	   283:     asla
+05:F6C3 48              	   284:     asla
+05:F6C4 48              	   285:     asla
+05:F6C5 48              	   286:     asla
+05:F6C6 BA9B03          	   287:     oraa I2CSECTOR
+05:F6C9 BDF538          	   288:     jsr i2c_send                 ; Upper byte within this 64 KiB chip
+05:F6CC 251B            	   289:     bcs i2c_eeprom_error
+05:F6CE 4F              	   290:     clra
+05:F6CF BDF538          	   291:     jsr i2c_send                 ; Sector starts on a 256-byte boundary
+05:F6D2 2515            	   292:     bcs i2c_eeprom_error
+05:F6D4 B69B0E          	   293:     ldaa I2CEEADDR
+05:F6D7 8A01            	   294:     oraa #1
+05:F6D9 BDF56A          	   295:     jsr i2c_restart_read
+05:F6DC 250B            	   296:     bcs i2c_eeprom_error
+05:F6DE 7F9B00          	   297:     clr I2CCOUNT
+05:F6E1 BDF571          	   298:     jsr i2c_read_bytes
+05:F6E4 2503            	   299:     bcs i2c_eeprom_error
+05:F6E6 7EF5A1          	   300:     jmp i2c_sd_ok
+                        	   301: i2c_eeprom_error:
+05:F6E9 7EF59A          	   302:     jmp i2c_sd_error
+                        	   303: 
+                        	   304: i2c_eeprom_boot:
+05:F6EC B6E091          	   305:     ldaa I2CCTL
+05:F6EF 81FF            	   306:     cmpa #0xff
+05:F6F1 276E            	   307:     beq i2c_no_eeprom
+05:F6F3 86A0            	   308:     ldaa #0xa0
+05:F6F5 BDF545          	   309:     jsr i2c_start
+05:F6F8 2564            	   310:     bcs i2c_eeprom_absent
+05:F6FA BDF518          	   311:     jsr i2c_stop
+05:F6FD 4F              	   312:     clra
+05:F6FE C603            	   313:     ldab #3
+05:F700 CE0200          	   314:     ldx #0x0200
+05:F703 8D98            	   315:     bsr i2c_eeprom_raw_read
+05:F705 255B            	   316:     bcs i2c_boot_error
+05:F707 B60227          	   317:     ldaa 0x0227                  ; SIR last sector
+05:F70A 8110            	   318:     cmpa #16
+05:F70C 2654            	   319:     bne i2c_boot_error
+05:F70E B60226          	   320:     ldaa 0x0226                  ; SIR last track
+05:F711 8140            	   321:     cmpa #64
+05:F713 244D            	   322:     bhs i2c_boot_error
+05:F715 B79B35          	   323:     staa I2CEELAST
+05:F718 840F            	   324:     anda #0x0f
+05:F71A 810F            	   325:     cmpa #15
+05:F71C 2644            	   326:     bne i2c_boot_error
+05:F71E B69B35          	   327:     ldaa I2CEELAST
+05:F721 44              	   328:     lsra
+05:F722 44              	   329:     lsra
+05:F723 44              	   330:     lsra
+05:F724 44              	   331:     lsra
+05:F725 271A            	   332:     beq i2c_load_boot
+05:F727 16              	   333:     tab
+05:F728 86A0            	   334:     ldaa #0xa0
+05:F72A B79B0E          	   335:     staa I2CEEADDR
+                        	   336: i2c_probe_chip:
+05:F72D 7C9B0E          	   337:     inc I2CEEADDR
+05:F730 7C9B0E          	   338:     inc I2CEEADDR
+05:F733 B69B0E          	   339:     ldaa I2CEEADDR
+05:F736 BDF545          	   340:     jsr i2c_start
+05:F739 2527            	   341:     bcs i2c_boot_error
+05:F73B BDF518          	   342:     jsr i2c_stop
+05:F73E 5A              	   343:     decb
+05:F73F 26EC            	   344:     bne i2c_probe_chip
+                        	   345: i2c_load_boot:
+05:F741 4F              	   346:     clra
+05:F742 C601            	   347:     ldab #1
+05:F744 CE0100          	   348:     ldx #0x0100
+05:F747 BDF698          	   349:     jsr i2c_eeprom_read
+05:F74A 2516            	   350:     bcs i2c_boot_error
+05:F74C FE0102          	   351:     ldx 0x0102
+05:F74F 8C4336          	   352:     cpx #0x4336
+05:F752 260E            	   353:     bne i2c_boot_error
+05:F754 B60104          	   354:     ldaa 0x0104
+05:F757 8145            	   355:     cmpa #0x45
+05:F759 2607            	   356:     bne i2c_boot_error
+05:F75B 7E0100          	   357:     jmp 0x0100
+                        	   358: i2c_eeprom_absent:
+05:F75E BDF518          	   359:     jsr i2c_stop
+                        	   360: i2c_no_eeprom:
+05:F761 39              	   361:     rts
+                        	   362: 
+                        	   363: i2c_boot_error:
+05:F762 BDF518          	   364:     jsr i2c_stop
+05:F765 CEF77E          	   365:     ldx #i2c_boot_message
+                        	   366: i2c_boot_print:
+05:F768 A600            	   367:     ldaa 0,x
+05:F76A 270D            	   368:     beq i2c_boot_monitor
+                        	   369: i2c_boot_wait:
+05:F76C F6E010          	   370:     ldab 0xe010
+05:F76F C502            	   371:     bitb #2
+05:F771 27F9            	   372:     beq i2c_boot_wait
+05:F773 B7E011          	   373:     staa 0xe011
+05:F776 08              	   374:     inx
+05:F777 20EF            	   375:     bra i2c_boot_print
+                        	   376: i2c_boot_monitor:
+05:F779 FEFFFE          	   377:     ldx 0xfffe
+05:F77C 6E00            	   378:     jmp 0,x
+                        	   379: i2c_boot_message:
+05:F77E 0D              	   380:     .byte 13,10
+05:F77F 0A
+05:F780 454550524F4D2046	   381:     .byte "EEPROM FLEX boot failed",13,10,0
+05:F788 4C455820626F6F74
+05:F790 206661696C6564
+05:F797 0D
+05:F798 0A
+05:F799 00
+                        	   382: 
+                        	   383: ; The C68 BIOS uses these only from the monitor, between FLEX sessions.
+                        	   384:     .global i2c_sd_get_name
+                        	   385:     .global i2c_sd_mount
+                        	   386: i2c_sd_get_name:
+05:F79A BDF7E1          	   387:     jsr i2c_sd_admin_start
+05:F79D 2555            	   388:     bcs i2c_sd_admin_fail
+05:F79F 86AB            	   389:     ldaa #0xab
+05:F7A1 BDF56A          	   390:     jsr i2c_restart_read
+05:F7A4 254E            	   391:     bcs i2c_sd_admin_fail
+05:F7A6 860D            	   392:     ldaa #13
+05:F7A8 B79B00          	   393:     staa I2CCOUNT
+05:F7AB BDF571          	   394:     jsr i2c_read_bytes
+05:F7AE 2544            	   395:     bcs i2c_sd_admin_fail
+05:F7B0 39              	   396:     rts
+                        	   397: 
+                        	   398: i2c_sd_mount:
+05:F7B1 864D            	   399:     ldaa #0x4d                  ; M, followed by a NUL-terminated name
+05:F7B3 8D2C            	   400:     bsr i2c_sd_admin_start
+05:F7B5 253D            	   401:     bcs i2c_sd_admin_fail
+05:F7B7 C60D            	   402:     ldab #13
+                        	   403: i2c_sd_mount_byte:
+05:F7B9 A600            	   404:     ldaa 0,x
+05:F7BB 2719            	   405:     beq i2c_sd_mount_end
+05:F7BD 8120            	   406:     cmpa #0x20
+05:F7BF 270B            	   407:     beq i2c_sd_mount_space
+05:F7C1 BDF538          	   408:     jsr i2c_send
+05:F7C4 252E            	   409:     bcs i2c_sd_admin_fail
+05:F7C6 08              	   410:     inx
+05:F7C7 5A              	   411:     decb
+05:F7C8 26EF            	   412:     bne i2c_sd_mount_byte
+05:F7CA 2028            	   413:     bra i2c_sd_admin_fail
+                        	   414: i2c_sd_mount_space:
+05:F7CC 08              	   415:     inx
+05:F7CD A600            	   416:     ldaa 0,x
+05:F7CF 8120            	   417:     cmpa #0x20
+05:F7D1 27F9            	   418:     beq i2c_sd_mount_space
+05:F7D3 4D              	   419:     tsta
+05:F7D4 261E            	   420:     bne i2c_sd_admin_fail
+                        	   421: i2c_sd_mount_end:
+05:F7D6 4F              	   422:     clra
+05:F7D7 BDF538          	   423:     jsr i2c_send
+05:F7DA 2518            	   424:     bcs i2c_sd_admin_fail
+05:F7DC BDF518          	   425:     jsr i2c_stop
+05:F7DF 0C              	   426:     clc
+05:F7E0 39              	   427:     rts
+                        	   428: 
+                        	   429: i2c_sd_admin_start:
+05:F7E1 16              	   430:     tab
+05:F7E2 B6E091          	   431:     ldaa I2CCTL
+05:F7E5 81FF            	   432:     cmpa #0xff
+05:F7E7 270B            	   433:     beq i2c_sd_admin_fail
+05:F7E9 86AA            	   434:     ldaa #0xaa
+05:F7EB BDF545          	   435:     jsr i2c_start
+05:F7EE 2504            	   436:     bcs i2c_sd_admin_fail
+05:F7F0 17              	   437:     tba
+05:F7F1 7EF538          	   438:     jmp i2c_send
+                        	   439: i2c_sd_admin_fail:
+05:F7F4 BDF518          	   440:     jsr i2c_stop
+05:F7F7 0D              	   441:     sec
+05:F7F8 39              	   442:     rts
+                        	   443: 
+
+Source: "mikbug2.s"
+                        	  1093: 
+                        	  1094: ; Keep existing monitor entry addresses stable by extending dispatch here.
+                        	  1095:             .org 0xff80
+                        	  1096: flexdispatch:
+06:FF80 C161            	  1097:             cmpb #0x61                  ; fold lowercase command letters
+06:FF82 2506            	  1098:             bcs flexcommand
+06:FF84 C17A            	  1099:             cmpb #0x7a
+06:FF86 2202            	  1100:             bhi flexcommand
+06:FF88 C020            	  1101:             subb #0x20
+                        	  1102: flexcommand:
+06:FF8A C13F            	  1103:             cmpb #0x3f                  ; ? - show commands
+06:FF8C 270E            	  1104:             beq flexhelp
+06:FF8E C148            	  1105:             cmpb #0x48                  ; H/h - show commands
+06:FF90 270A            	  1106:             beq flexhelp
+06:FF92 C146            	  1107:             cmpb #0x46                  ; F - boot FLEX
+06:FF94 272A            	  1108:             beq flexboot
+06:FF96 CEE10D          	  1109:             ldx #fctabl
+06:FF99 7EE2DA          	  1110:             jmp nxtchr
+06:FF9C 7EF350          	  1111: flexhelp:   jmp help_command
+                        	  1112: 
+                        	  1113: ; FLEX 2 cold boot entry. Fixed address for JMP/JSR callers and G FFC0.
+                        	  1114: ; Try EEPROM boot first, then the legacy SRAM bootstrap if absent.
+                        	  1115: ; The sector loader sets its own stack. A, B, X and SP are clobbered.
+                        	  1116:             .org 0xffc0
+07:FFC0 0F              	  1117: flexboot:   sei
+07:FFC1 8603            	  1118:             ldaa #3                     ; reset first MC6850
+07:FFC3 B7E010          	  1119:             staa acias
+07:FFC6 8611            	  1120:             ldaa #0x11                  ; polling, 8 data bits, 2 stop bits
+07:FFC8 B7E010          	  1121:             staa acias
+07:FFCB 8E9FFF          	  1122:             lds #0x9fff
+07:FFCE BDF512          	  1123:             jsr 0xf512                  ; try EEPROM before SRAM
+07:FFD1 7FE002          	  1124:             clr 0xe002                  ; select SRAM page zero
+07:FFD4 8E01FF          	  1125:             lds #0x01ff                 ; copy backwards using stack stores
+07:FFD7 CEC100          	  1126:             ldx #0xc100
+07:FFDA 09              	  1127: flexcopy:   dex
+07:FFDB A600            	  1128:             ldaa 0,x
+07:FFDD 36              	  1129:             psha
+07:FFDE 8CC000          	  1130:             cpx #0xc000
+07:FFE1 26F7            	  1131:             bne flexcopy
+07:FFE3 7E0100          	  1132:             jmp 0x0100                  ; linked boot sector owns the machine
+                        	  1133: 
+                        	  1134: ; 
+                        	  1135: ; interrupt vectors 
+                        	  1136: ; 
+                        	  1137:             .org 0xFFF8
+                        	  1138: 
+08:FFF8 E100            	  1139:             .word io
+08:FFFA E108            	  1140:             .word sfei
+08:FFFC E105            	  1141:             .word powdwn
+08:FFFE E276            	  1142:             .word start
+                        	  1143: 
 
 
 Symbols by name:
+I2CCALENDAR                      S:9B06
+I2CCOUNT                         S:9B00
+I2CCTL                           S:E091
+I2CDATA                          S:E090
+I2CDEST                          S:9B04
+I2CEEADDR                        S:9B0E
+I2CEELAST                        S:9B35
+I2CSECTOR                        S:9B03
+I2CTENS                          S:9B0D
+I2CTRACK                         S:9B02
+I2CWAITOUT                       S:9B01
 RAM_PTR                          S:BE46
 SDADD                            A:F0EB
 SDADDDONE                        A:F0F7
@@ -1805,7 +2276,7 @@ fctabl                           A:E10D
 fctben                           A:E134
 flexboot                         A:FFC0
 flexcommand                      A:FF8A
-flexcopy                         A:FFD4
+flexcopy                         A:FFDA
 flexdispatch                     A:FF80
 flexhelp                         A:FF9C
 fndrpl                           A:E3E7
@@ -1814,6 +2285,53 @@ goodch                           A:E2E8
 goto                             A:E337
 help_command                     A:F350
 help_text                        A:F35C
+i2c_bcd_invalid                  A:F696
+i2c_boot_error                   A:F762
+i2c_boot_message                 A:F77E
+i2c_boot_monitor                 A:F779
+i2c_boot_print                   A:F768
+i2c_boot_wait                    A:F76C
+i2c_byte_done                    A:F535
+i2c_date                         A:F611
+i2c_date_error                   A:F676
+i2c_decode_bcd                   A:F67B
+i2c_eeprom_absent                A:F75E
+i2c_eeprom_boot                  A:F6EC
+i2c_eeprom_error                 A:F6E9
+i2c_eeprom_raw_read              A:F69D
+i2c_eeprom_read                  A:F698
+i2c_load_boot                    A:F741
+i2c_no_eeprom                    A:F761
+i2c_probe_chip                   A:F72D
+i2c_read_bytes                   A:F571
+i2c_read_last                    A:F591
+i2c_read_loop                    A:F574
+i2c_read_next                    A:F589
+i2c_read_return                  A:F599
+i2c_restart_read                 A:F56A
+i2c_sd_admin_fail                A:F7F4
+i2c_sd_admin_start               A:F7E1
+i2c_sd_error                     A:F59A
+i2c_sd_get_name                  A:F79A EXP
+i2c_sd_mount                     A:F7B1 EXP
+i2c_sd_mount_byte                A:F7B9
+i2c_sd_mount_end                 A:F7D6
+i2c_sd_mount_space               A:F7CC
+i2c_sd_ok                        A:F5A1
+i2c_sd_read                      A:F5B7
+i2c_sd_ready                     A:F5A4
+i2c_sd_request                   A:F5F5
+i2c_sd_request_done              A:F610
+i2c_sd_write                     A:F5D4
+i2c_sd_write_loop                A:F5E3
+i2c_send                         A:F538
+i2c_start                        A:F545
+i2c_stop                         A:F518
+i2c_tx_return                    A:F544
+i2c_tx_wait                      A:F53B
+i2c_wait                         A:F51E
+i2c_wait_inner                   A:F525
+i2c_wait_outer                   A:F524
 in1hg                            A:E1B9
 inch                             A:E173
 inch1                            A:E261
@@ -1941,9 +2459,9 @@ xhi                              S:BE3E
 xlow                             S:BE3F
 
 Symbols by value:
-0001 SOUND_BOARD_REV
 0001 SD_CPU_MHZ
 0001 SD_RX_SPACE
+0001 SOUND_BOARD_REV
 0002 SD_TX_VALID
 0008 nbrbpt
 0020 SD_RX_SEQUENCE
@@ -1956,20 +2474,29 @@ Symbols by value:
 00FB SOUND_MUTE3
 00FD SOUND_MUTE2
 00FF SOUND_MUTE_NOISE
+9B00 I2CCOUNT
 9B00 SDWRITING
+9B01 I2CWAITOUT
 9B01 SDTRACK
 9B02 SDSECTOR
+9B02 I2CTRACK
+9B03 I2CSECTOR
 9B03 SDCOUNT
+9B04 I2CDEST
 9B04 SDINDEX
 9B05 SDREMOTE
+9B06 I2CCALENDAR
 9B06 SDSUM
 9B08 SDBUFFER
 9B0A SDREADYX
 9B0C SDWAITX
+9B0D I2CTENS
 9B0E SDVALUE
+9B0E I2CEEADDR
 9B0F SDWAITMASK
 9B10 SDWAITVALUE
 9B11 SDPREVSEQ
+9B35 I2CEELAST
 BC00 stackpage
 BCFF stack
 BE00 iov
@@ -1987,19 +2514,19 @@ BE19 trcins
 BE1A ntrace
 BE1C brkadr
 BE2C brkins
-BE3C temp
 BE3C cksm
 BE3C asave
-BE3D bytect
+BE3C temp
 BE3D mcont
+BE3D bytect
 BE3E xhi
 BE3F xlow
 BE40 tw
 BE40 ssave
 BE42 brksin
 BE43 brktrc
-BE44 endin0
 BE44 aciat
+BE44 endin0
 BE45 resume_valid
 BE46 RAM_PTR
 E000 rom_id
@@ -2008,13 +2535,15 @@ E011 aciad
 E080 SDPORT_STATUS
 E080 SDPORT_COMMAND
 E081 SDPORT_DATA
-E100 baseorg
+E090 I2CDATA
+E091 I2CCTL
 E100 io
+E100 baseorg
 E105 powdwn
 E108 sfei
 E10D fctabl
-E134 adrstr
 E134 fctben
+E134 adrstr
 E13F brg
 E142 baddr
 E150 byte
@@ -2204,8 +2733,55 @@ F333 sound_write
 F338 sound_write_wait
 F350 help_command
 F35C help_text
+F518 i2c_stop
+F51E i2c_wait
+F524 i2c_wait_outer
+F525 i2c_wait_inner
+F535 i2c_byte_done
+F538 i2c_send
+F53B i2c_tx_wait
+F544 i2c_tx_return
+F545 i2c_start
+F56A i2c_restart_read
+F571 i2c_read_bytes
+F574 i2c_read_loop
+F589 i2c_read_next
+F591 i2c_read_last
+F599 i2c_read_return
+F59A i2c_sd_error
+F5A1 i2c_sd_ok
+F5A4 i2c_sd_ready
+F5B7 i2c_sd_read
+F5D4 i2c_sd_write
+F5E3 i2c_sd_write_loop
+F5F5 i2c_sd_request
+F610 i2c_sd_request_done
+F611 i2c_date
+F676 i2c_date_error
+F67B i2c_decode_bcd
+F696 i2c_bcd_invalid
+F698 i2c_eeprom_read
+F69D i2c_eeprom_raw_read
+F6E9 i2c_eeprom_error
+F6EC i2c_eeprom_boot
+F72D i2c_probe_chip
+F741 i2c_load_boot
+F75E i2c_eeprom_absent
+F761 i2c_no_eeprom
+F762 i2c_boot_error
+F768 i2c_boot_print
+F76C i2c_boot_wait
+F779 i2c_boot_monitor
+F77E i2c_boot_message
+F79A i2c_sd_get_name
+F7B1 i2c_sd_mount
+F7B9 i2c_sd_mount_byte
+F7CC i2c_sd_mount_space
+F7D6 i2c_sd_mount_end
+F7E1 i2c_sd_admin_start
+F7F4 i2c_sd_admin_fail
 FF80 flexdispatch
 FF8A flexcommand
 FF9C flexhelp
 FFC0 flexboot
-FFD4 flexcopy
+FFDA flexcopy

@@ -39,13 +39,16 @@ s_build_tag:
     .include "build_tag.inc"
 
 st_monitor_help:
-    .byte   0x09
+    .byte   0x0a
     .string "H (?)"
     .byte 15
     .string "- Display help"
     .string "F"
     .byte 19
-    .string "- Boot FLEX from SRAM"
+    .string "- Boot FLEX"
+    .string "SD [image.DSK]"
+    .byte 6
+    .string "- List or mount FLEX disk images"
     .string "R"
     .byte 19
     .string "- Resume after NMI"

@@ -43,7 +43,8 @@ else ifeq ($(WIZARDRY),2)
 W68_DATA := $(addprefix $(W68_DIR)/W68/disks/wizardry-ii/,Boot.dsk Scenario.dsk)
 W68_FLAGS := -D WIZARDRY_II=1
 endif
-W68_DATA_DRIVE := $(if $(filter sd-first,$(DRIVE_LAYOUT)),1,0)
+W68_DATA_DRIVE := $(if $(filter eeprom-first,$(DRIVE_LAYOUT)),2,$(if $(filter sd-first,$(DRIVE_LAYOUT)),1,0))
+ROGUE_DATA_DRIVE := $(if $(filter eeprom-first,$(DRIVE_LAYOUT)),2,1)
 W68_TRANSLATIONS := $(W68_DIR)/build/spell-translations.inc
 W68_SOURCES := $(W68_DIR)/w68.s $(wildcard $(W68_DIR)/asm/*.inc) $(W68_DIR)/assets/splash.txt
 W68_PACKAGING := $(wildcard $(W68_DIR)/scripts/*.py) $(wildcard $(W68_DIR)/W68/*.py) \
@@ -114,6 +115,10 @@ build/boot.bin: platform/boot.asm Makefile
 	@mkdir -p build
 	$(VASM_BIN) $(VASM_FLAGS) -L build/boot.lst -o $@ $<
 
+build/boot-eeprom.bin: platform/boot.asm Makefile
+	@mkdir -p build
+	$(VASM_BIN) $(VASM_FLAGS) -D EEPROM_BOOT=1 -L build/boot-eeprom.lst -o $@ $<
+
 build/inform6: $(INFORM_SRCS)
 	@mkdir -p build
 	$(CC) -O2 -o $@ $(wildcard $(INFORM_SRC_DIR)/*.c)
@@ -149,9 +154,9 @@ build/boop.bin: platform/boop.s Makefile
 	@mkdir -p build
 	$(VASM_STD_BIN) -Fbin -L build/boop.lst -o $@ $<
 
-build/rogue.bin: ../../apps/rogue/rogue.s Makefile
+build/rogue.bin: ../../apps/rogue/rogue.s Makefile $(IMAGE_CONFIG_CHANGED)
 	@mkdir -p build
-	$(VASM_STD_BIN) -Fbin -L build/rogue.lst -o $@ $<
+	$(VASM_STD_BIN) -D ROGUE_DATA_DRIVE=$(ROGUE_DATA_DRIVE) -Fbin -L build/rogue.lst -o $@ $<
 
 ../../apps/ladder/flex/easy_street.inc: ../../apps/ladder/tools/make_levels.py ../../apps/ladder/Ladder/src/ladicons.pas
 	$(PYTHON) ../../apps/ladder/tools/make_levels.py
@@ -200,6 +205,10 @@ image: build/flex2.dsk
 
 verify-image: image tools/verify-image.py
 	$(PYTHON) -B tools/verify-image.py
+
+.PHONY: eeprom-images
+eeprom-images: image build/boot-eeprom.bin
+	$(PYTHON) -B tools/mk-eeprom-images.py
 
 build/smoke: tests/smoke.cpp tests/flex_harness.h tests/z68.h tests/random.h tests/vars.h tests/input.h tests/status.h tests/dict.h tests/wrap.h tests/memory.h $(EMU_SRCS) $(EMU_HEADERS)
 	@mkdir -p build

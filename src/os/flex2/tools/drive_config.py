@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Generate the FLEX physical-drive mapping for one of two layouts."""
+"""Generate the FLEX physical-drive mapping."""
 import argparse
 from pathlib import Path
 
 LAYOUTS = {
     'sram-first': (0, 1, 2),
     'sd-first': (1, 2, 0),
+    'eeprom-first': (1, 255, 2),
 }
 
 
@@ -22,6 +23,7 @@ def main():
     sram0, sram1, sd = LAYOUTS[args.layout]
     write_if_changed(Path('build/drive-config.asm'),
                      f'; {args.layout}: logical FLEX drive numbers\n'
+                     f'C68EEPROM EQU {int(args.layout == "eeprom-first")}\n'
                      f'C68SRAM0 EQU {sram0}\nC68SRAM1 EQU {sram1}\nC68SDDRIVE EQU {sd}\n')
     write_if_changed(Path('build/drive-config.h'),
                      f'// {args.layout}: logical FLEX drive numbers\n'

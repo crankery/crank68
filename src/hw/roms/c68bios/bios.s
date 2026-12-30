@@ -166,10 +166,25 @@ parse_command:
 .check_boot:
         ; F alone boots FLEX; F800 is a hex address to examine.
         cmpa    #'F'
-        bne     .address
+        bne     .check_sd
         ldab    1,x
         bne     .address
         jmp     .cmd_boot
+
+.check_sd:
+        cmpa    #'S'
+        bne     .address
+        ldaa    1,x
+        cmpa    #'D'
+        bne     .address
+        ldaa    2,x
+        beq     .dispatch_sd
+        cmpa    #' '
+        bne     .address
+.dispatch_sd:
+        inx
+        inx
+        jmp     .cmd_sd
 
 .address:
         ; An address alone examines one byte; a dot adds an inclusive end.
@@ -281,6 +296,67 @@ parse_command:
         ldx     zp_ptr
         jsr     0,x             ; RTS returns to the monitor
         rts
+
+.cmd_sd:
+        jsr     skip_spaces
+        tsta
+        beq     .sd_show
+        jsr     i2c_sd_mount
+        bcs     .sd_failure
+        clr     nmi_valid       ; A different disk cannot resume a suspended FMS.
+        bra     .sd_status
+.sd_show:
+        jsr     .sd_status
+        bcs     .sd_done
+        ldx     #.sd_available
+        jsr     puts
+        ldaa    #'L'
+.sd_next:
+        ldx     #bios_tmp
+        jsr     i2c_sd_get_name
+        bcs     .sd_failure
+        tst     bios_tmp
+        beq     .sd_done
+        bsr     .sd_print_name
+        ldaa    #'N'
+        bra     .sd_next
+.sd_status:
+        ldx     #bios_tmp
+        ldaa    #'G'
+        jsr     i2c_sd_get_name
+        bcs     .sd_failure
+        ldx     #.sd_mounted
+        jsr     puts
+        tst     bios_tmp
+        bne     .sd_print_status
+        ldx     #.sd_none
+        jsr     puts
+        clc
+        rts
+.sd_print_status:
+        bsr     .sd_print_name
+        clc
+.sd_done:
+        rts
+.sd_print_name:
+        clr     bios_tmp+12
+        ldx     #bios_tmp
+        jsr     puts
+        ldx     #s_crlf
+        jmp     puts
+.sd_failure:
+        ldx     #.sd_error
+        jsr     puts
+        sec
+        rts
+.sd_mounted:
+        .string "Mounted: "
+.sd_none:
+        .string "(none)\r\n"
+.sd_available:
+        .string "Available disks:\r\n"
+.sd_error:
+        .string "SD command failed\r\n"
 
 ; Binary upload mode. The first acknowledgement follows the monitor CRLF.
 ; A hi lo sets the target address. B count data crc_hi crc_lo writes 1..256
@@ -860,6 +936,8 @@ flexboot:
     staa acia0_reg
     ldaa #0x11
     staa acia0_reg
+    lds #ram_end
+    jsr 0xf512                   ; Returns only when EEPROM boot media is absent.
     clra
     staa sram_page_low           ; $E002: select page zero for the boot sector
     staa sram_page_high          ; $E003: establish the other window too

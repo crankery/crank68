@@ -1088,6 +1088,9 @@ polcat_mits:
             .include "sound.s"
             .include "help.s"
 
+            .org 0xf500
+            .include "../i2c-storage.inc"
+
 ; Keep existing monitor entry addresses stable by extending dispatch here.
             .org 0xff80
 flexdispatch:
@@ -1108,15 +1111,16 @@ flexcommand:
 flexhelp:   jmp help_command
 
 ; FLEX 2 cold boot entry. Fixed address for JMP/JSR callers and G FFC0.
-; Does not return: FLEX replaces monitor workspace/stack. Requires a
-; preloaded raw FLEX SRAM disk, as built by src/os/flex2. A, X and SP clobbered.
-; The sector loader sets its own stack; no monitor RAM or stack is needed.
+; Try EEPROM boot first, then the legacy SRAM bootstrap if absent.
+; The sector loader sets its own stack. A, B, X and SP are clobbered.
             .org 0xffc0
 flexboot:   sei
             ldaa #3                     ; reset first MC6850
             staa acias
             ldaa #0x11                  ; polling, 8 data bits, 2 stop bits
             staa acias
+            lds #0x9fff
+            jsr 0xf512                  ; try EEPROM before SRAM
             clr 0xe002                  ; select SRAM page zero
             lds #0x01ff                 ; copy backwards using stack stores
             ldx #0xc100

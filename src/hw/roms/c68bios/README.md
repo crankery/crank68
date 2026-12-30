@@ -2,7 +2,8 @@
 
 This 8 KiB ROM at `$E000–$FFFF` prints `Starting OS...` after the power-on
 banner, with about two seconds across the three dots to press any key for the
-monitor. With no key, it cold boots FLEX from SRAM page zero. The selecting
+monitor. With no key, it cold boots FLEX from the I²C EEPROM, or from SRAM
+page zero if the first EEPROM is absent. The selecting
 key is consumed. The key window remains open briefly after the third dot.
 Later RESET presses and FLEX's `MON` command enter the monitor directly. A
 four-byte signature at `$9B20–$9B23` distinguishes a warm reset while RAM is
@@ -13,12 +14,10 @@ Before boot, it prints `C68 BIOS v0.01` and `Dave Hamilton 2026`. The monitor's
 source hash. NMI prints the banner on a new line when it opens the monitor.
 Set `SOURCE_DATE_EPOCH` before building
 to choose a reproducible build date.
-Cold start and monitor entry select SRAM page zero in both `$C000–$CFFF`
-(`$E002`) and `$D000–$DFFF` (`$E003`) windows. FLEX handoff selects both
-pages again, then copies the first 256-byte boot sector to `$0100` and jumps
-to it, using the same boot contract as MIKBUG2. The handoff is also available
-at `$FFC0`.
-The raw SRAM image must already contain a bootable FLEX disk.
+Cold start and monitor entry select SRAM page zero in both windows.
+The FLEX handoff at `$FFC0` checks the EEPROM disk's System Information
+Record and populated chips, then loads its bootstrap at `$0100`. The SRAM
+fallback loads its bootstrap from the first banked RAM page.
 
 From `src`, try it with:
 
@@ -26,11 +25,10 @@ From `src`, try it with:
 make run-c68bios THROTTLE=1 TCP_PORT=6800
 ```
 
-`run-c68bios` uses the usual persistent `SRAM_SESSION` setting. Use the default
-`sram-first` drive layout: this trial ROM does not yet provide the `$F000` SD
-transport API, so FLEX's SD drive is unavailable. It does not replace the
-default MIKBUG ROM in `make run` or the packaged system. FLEX keeps using its
-own polling console at `$E010/$E011`.
+`make run-eeprom` attaches the packaged EEPROM system disk, the SD apps
+disk, and SRAM scratch storage. `make run-c68bios` uses the usual persistent
+`SRAM_SESSION` and boots its SRAM disk. Both provide the I²C SD and RTC
+services. FLEX uses its polling console at `$E010/$E011`.
 The IO board schematic decodes its two ACIAs and two PIAs at offsets
 `$0/$4/$8/$C` within the selected slot. With the board set to slot 1, these
 start at `$E010/$E014/$E018/$E01C`. The emulator uses the same layout;
@@ -47,6 +45,8 @@ offers `H`/`?` for help, `F` to boot FLEX again, hexadecimal addresses to
 examine memory, `address: bytes` to write hex bytes, `: bytes` to continue at
 the next address, and `addressG` to run code. A program reached through `G`
 returns to the monitor with `RTS`; reset or NMI also enters the monitor.
+Use `SD` to list and show the mounted I²C SD image, or `SD GAMES.DSK` to select
+an image. A successful mount discards any interrupted FLEX context.
 An empty `address:` sets the continuation address without writing a byte.
 `addressU` enters binary upload mode at that address (for example, `C000U`).
 Range dumps show 16 bytes per row with

@@ -25,7 +25,7 @@ all: $(TARGET)
 test: $(TARGET)
 	python3 tests/boot.py
 
-$(TARGET): $(SRC) sdcard.s sound.s help.s build/sound-board.cfg build/rom-id.s
+$(TARGET): $(SRC) sdcard.s sound.s help.s ../i2c-storage.inc build/sound-board.cfg build/rom-id.s
 	$(VASM_BIN) -DSOUND_BOARD_REV=$(SOUND_BOARD_REV) -Fbin -L $(LST) -o $@ $<
 	cat $(LST)
 

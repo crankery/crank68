@@ -10,7 +10,7 @@ import sys
 from datetime import datetime, timezone
 import runpy
 from stories import story_files
-from disk_layout import DRIVES, TRACKS, SECTORS, DRIVE_BYTES, LABELS, file_drive
+from disk_layout import DRIVES, TRACKS, DRIVE_BYTES, LABELS, file_drive
 
 distribution_files = runpy.run_path(str(Path(__file__).with_name("source-disk.py")))["distribution_files"]
 floor_files = runpy.run_path(str(Path(__file__).resolve().parents[3] / "apps/rogue" / "generate_floors.py"))["floor_files"]
@@ -24,7 +24,6 @@ APP_COMMANDS = {
 }
 
 SECTOR = 256
-SECTORS_PER_TRACK = 16
 
 
 def binary_records(data, address, entry):
@@ -35,10 +34,6 @@ def binary_records(data, address, entry):
         result.extend(b'\x02' + (address + offset).to_bytes(2, 'big') + bytes([len(part)]) + part)
     result.extend(b'\x16' + entry.to_bytes(2, 'big'))
     return bytes(result)
-
-
-def ts(index):
-    return bytes([index // SECTORS_PER_TRACK, index % SECTORS_PER_TRACK + 1])
 
 
 def build_info(root, files):
@@ -140,20 +135,35 @@ def make_image(edition):
 
 
 def make_drive(root, drive, files):
-    assert len(files) <= 120, "Directory capacity exceeded"
-    image = bytearray(DRIVE_BYTES)
     boot = (root / 'boot.bin').read_bytes() if drive == 0 else b''
-    assert len(boot) <= SECTOR
+    volume = format_volume(files, LABELS[drive], TRACKS, 16, boot)
+    for name, payload in files:
+        (root / name).write_bytes(payload)
+    return volume
+
+
+def format_volume(files, label, tracks, sectors_per_track, boot=b''):
+    """Build a standalone raw FLEX volume using the supplied geometry."""
+    def ts(index):
+        track, sector = divmod(index, sectors_per_track)
+        return bytes((track, sector + 1))
+
+    sectors = tracks * sectors_per_track
+    if len(files) > (sectors_per_track - 4) * 10:
+        raise ValueError(f'{label} directory capacity exceeded')
+    if len(boot) > SECTOR:
+        raise ValueError(f'{label} bootstrap exceeds one sector')
+    image = bytearray(sectors * SECTOR)
     image[:len(boot)] = boot
-    # Track 0: boot sectors 1/2, SIR 3, reserved 4, directory sectors 5..16.
-    for index in range(4, 16):
-        if index < 15:
-            image[index * SECTOR:index * SECTOR + 2] = ts(index + 1)
-    next_free = 16
+    # Track 0: boot sectors 1/2, SIR 3, reserved 4, directory from sector 5.
+    for index in range(4, sectors_per_track - 1):
+        image[index * SECTOR:index * SECTOR + 2] = ts(index + 1)
+    next_free = sectors_per_track
     manifest = []
     for number, (name, payload) in enumerate(files):
         count = (len(payload) + 251) // 252
-        assert next_free + count < SECTORS, f"Drive {drive} is full"
+        if not count or next_free + count >= sectors:
+            raise ValueError(f'{label} cannot fit {name}')
         start = next_free
         for seq in range(count):
             index = start + seq
@@ -173,23 +183,22 @@ def make_drive(root, drive, files):
         entry[21:24] = bytes([11, 1, 26])
         offset = (4 + number // 10) * SECTOR + 16 + (number % 10) * 24
         image[offset:offset + 24] = entry
-        (root / name).write_bytes(payload)
         manifest.append(dict(name=name, start=list(ts(start)), sectors=count, bytes=len(payload)))
         if name == 'FLEX2.SYS':
             image[5:7] = ts(start)  # LINK's boot-sector convention.
         next_free += count
-    for index in range(next_free, SECTORS - 1):
+    for index in range(next_free, sectors - 1):
         image[index * SECTOR:index * SECTOR + 2] = ts(index + 1)
     sir = bytearray(24)
-    label = LABELS[drive].encode('ascii')
+    label = label.encode('ascii')
     sir[:len(label)] = label
     sir[13:15] = ts(next_free)
-    sir[15:17] = ts(SECTORS - 1)
-    sir[17:19] = (SECTORS - next_free).to_bytes(2, 'big')
+    sir[15:17] = ts(sectors - 1)
+    sir[17:19] = (sectors - next_free).to_bytes(2, 'big')
     sir[19:22] = bytes([11, 1, 26])
-    sir[22:24] = bytes([TRACKS - 1, 16])
+    sir[22:24] = bytes([tracks - 1, sectors_per_track])
     image[2 * SECTOR + 16:2 * SECTOR + 40] = sir
-    return image, manifest, SECTORS - next_free
+    return image, manifest, sectors - next_free
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)

@@ -45,7 +45,7 @@ struct Bus : IBus {
         if (address >= 0xD000 && address < 0xE000)
             return disk[size_t(high_page) * 4096 + (address & 4095)];
         if (address == 0xE001) return 0x11;
-        if (address == 0xE070 || address == 0xE071) return 0xff;
+        if (address == 0xE070 || address == 0xE071 || address == 0xE091) return 0xff;
         if (address == 0xE010) return 2 | (input >= 0 ? 1 : 0);
         if (address == 0xE011) {
             check(input >= 0, "empty ACIA read");
@@ -279,7 +279,8 @@ int main(int argc, char **argv) {
               "help header, build tag, or blank line is wrong");
         check(bus.output.find(
                   "H (?)               - Display help\r\n"
-                  "F                   - Boot FLEX from SRAM\r\n"
+                  "F                   - Boot FLEX\r\n"
+                  "SD [image.DSK]      - List or mount FLEX disk images\r\n"
                   "R                   - Resume after NMI\r\n"
                   "address             - Examine one byte\r\n"
                   "start.end           - Examine inclusive range\r\n"

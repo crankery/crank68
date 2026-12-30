@@ -1,0 +1,15 @@
+GAL16V8
+C68I2C
+
+; I2C expansion board U5, pins 1-10 and 11-20.
+; Simple mode uses pins 1 and 11 as data inputs.
+PHI2 VMA IOSELN A7 A6 A5 A4 A3 A2 GND
+A1 NC NC NC NC NC NC NC I2CSELN VCC
+
+; /IO_SEL covers $E000-$E0FF. Decode $90/$91 within that page.
+; A0 goes directly to PCF8584 U1.6 and selects S0 or S1.
+/I2CSELN = PHI2 * VMA * /IOSELN * A7 * /A6 * /A5 * A4 * /A3 * /A2 * /A1
+
+DESCRIPTION
+C68 I2C expansion board decoder. Pin 19 drives PCF8584 /CS during
+valid phase-2 accesses to $E090 (S0) or $E091 (S1).
