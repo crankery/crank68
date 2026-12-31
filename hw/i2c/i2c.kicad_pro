@@ -524,7 +524,7 @@
     "last_paths": {
       "idf": "",
       "netlist": "",
-      "plot": "",
+      "plot": "i2c",
       "specctra_dsn": "",
       "vrml": ""
     },

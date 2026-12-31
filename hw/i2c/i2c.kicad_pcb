@@ -84,9 +84,9 @@
 			(subtractmaskfromsilk no)
 			(outputformat 1)
 			(mirror no)
-			(drillshape 1)
+			(drillshape 0)
 			(scaleselection 1)
-			(outputdirectory "")
+			(outputdirectory "i2c")
 		)
 	)
 	(footprint "0-Footprints:DIP-8_W7.62mm"
